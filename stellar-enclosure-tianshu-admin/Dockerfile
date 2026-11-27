@@ -1,10 +1,7 @@
-FROM eclipse-temurin:25-jre
+FROM harbor.k8s.internal.egon.top/stage11-platform/temurin-jre@sha256:334f294a3edd3fc7c2a7b12ed0f4b3f43c2e9bd39de2867996b4ae6a652721bf
 WORKDIR /app
-COPY target/stellar-enclosure-tianshu-admin-exec.jar app.jar
-RUN mkdir -p /opt/stellar \
-    && java -Dloader.main=top.egon.cola.component.common.id.probe.WorkerProcessProbe \
-        -cp /app/app.jar org.springframework.boot.loader.launch.PropertiesLauncher write-script > /opt/stellar/probe \
-    && chmod 0555 /opt/stellar/probe
-
-EXPOSE 18080 19080
-ENTRYPOINT ["java","-jar","/app/app.jar"]
+COPY --chown=10001:10001 app.jar /app/app.jar
+COPY --chown=10001:10001 probe /opt/stellar/probe
+USER 10001:10001
+EXPOSE 18080 19080 9090
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]
