@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.annotation.PreDestroy;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -281,8 +282,12 @@ public class DdcKubernetesApiClient implements AutoCloseable {
         String continuationValue = next == null || next.textValue().isEmpty() ? null : requiredText(metadata, "continue", 4096);
         var items = new java.util.ArrayList<JsonNode>();
         for (JsonNode item : object.path("items")) {
-            validateResource(item, namespace, kind.apiVersion, kind.kind);
-            items.add(item);
+            if (!(item instanceof ObjectNode resource)) throw new Failure(FailureKind.INVALID_RESPONSE);
+            // Kubernetes may omit item TypeMeta inside a typed List. Inherit it from the verified envelope.
+            if (!resource.has("apiVersion")) resource.put("apiVersion", kind.apiVersion);
+            if (!resource.has("kind")) resource.put("kind", kind.kind);
+            validateResource(resource, namespace, kind.apiVersion, kind.kind);
+            items.add(resource);
         }
         return new ListPage(rv, continuationValue, items);
     }

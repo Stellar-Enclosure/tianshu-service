@@ -180,6 +180,23 @@ class DdcKubernetesApiClientTest {
     }
 
     @Test
+    void inheritsOmittedListItemTypeFromValidatedEnvelope() throws Exception {
+        try (var fixture = new KubernetesFixture(directory);
+             var observer = client(fixture, Mode.OBSERVER)) {
+            String list = "{\"apiVersion\":\"v1\",\"kind\":\"PodList\",\"metadata\":{\"resourceVersion\":\"8\"},\"items\":[%s]}";
+            String untypedPod = pod("pod-1", "8").replace("\"apiVersion\":\"v1\",\"kind\":\"Pod\",", "");
+            fixture.responder = exchange -> fixture.respond(exchange, 200, list.formatted(untypedPod));
+            var item = observer.list(ResourceKind.POD, "apps-prod", null, 10).items().getFirst();
+            assertThat(item.path("apiVersion").asText()).isEqualTo("v1");
+            assertThat(item.path("kind").asText()).isEqualTo("Pod");
+
+            String mismatchedPod = pod("pod-1", "8").replace("\"Pod\"", "\"Service\"");
+            fixture.responder = exchange -> fixture.respond(exchange, 200, list.formatted(mismatchedPod));
+            failure(() -> observer.list(ResourceKind.POD, "apps-prod", null, 10), FailureKind.INVALID_RESPONSE);
+        }
+    }
+
+    @Test
     void classifiesRealApiFailuresWithoutRedirectingOrLeakingResponseBodies() throws Exception {
         try (var fixture = new KubernetesFixture(directory);
              var publisher = client(fixture, Mode.PUBLISHER)) {
