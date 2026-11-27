@@ -5,6 +5,12 @@ import top.egon.cola.component.tianshu.admin.permission.DdcPermissionCodes;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.actuate.autoconfigure.web.server.ConditionalOnManagementPort;
+import org.springframework.boot.actuate.autoconfigure.web.server.ManagementPortType;
+import org.springframework.boot.security.autoconfigure.actuate.web.servlet.EndpointRequest;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -28,6 +34,19 @@ import top.egon.cola.platform.tianquan.jianshen.starter.security.Rbac3BearerAuth
 @EnableMethodSecurity
 @EnableConfigurationProperties({DdcAdminProperties.class, DdcTenantAdminProperties.class, DdcAdminUiI18nProperties.class})
 public class DdcAdminSecurityConfiguration {
+
+    @Bean("ddcPrometheusSecurityFilterChain")
+    @Order(Ordered.HIGHEST_PRECEDENCE)
+    @ConditionalOnManagementPort(ManagementPortType.DIFFERENT)
+    SecurityFilterChain ddcPrometheusSecurityFilterChain(
+            HttpSecurity http, @Value("${management.server.port}") int managementPort) throws Exception {
+        var prometheus = EndpointRequest.to("prometheus");
+        return http.securityMatcher(request -> request.getLocalPort() == managementPort
+                        && "GET".equals(request.getMethod()) && prometheus.matches(request))
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(authorize -> authorize.anyRequest().permitAll())
+                .build();
+    }
 
     @Bean(name = "ddcAdminAuthenticationEntryPoint")
     public DdcAdminAuthenticationEntryPoint ddcAdminAuthenticationEntryPoint(
