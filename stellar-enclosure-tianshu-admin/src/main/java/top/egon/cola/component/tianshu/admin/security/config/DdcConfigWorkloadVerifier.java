@@ -61,6 +61,7 @@ public class DdcConfigWorkloadVerifier {
         } catch (IllegalArgumentException unregistered) {
             throw denied();
         }
+        String verificationStep = "token-review";
         try {
             // No cache, forwarded Pod coordinates, token claims decoding or caller-selected Kubernetes path.
             var review = api.tokenReview(projectedPodToken, bindings.audience());
@@ -76,6 +77,7 @@ public class DdcConfigWorkloadVerifier {
             if (!text(user, "username").equals("system:serviceaccount:" + target.k8sNamespace() + ":" + target.serviceAccountName())) throw denied();
             String podName = proofExtra(user, "authentication.kubernetes.io/pod-name");
             String podUid = proofExtra(user, "authentication.kubernetes.io/pod-uid");
+            verificationStep = "pod";
             var pod = api.pod(target.k8sNamespace(), podName);
             requireKind(pod, "v1", "Pod");
             var podMetadata = metadata(pod, target.k8sNamespace(), podName);
@@ -87,6 +89,7 @@ public class DdcConfigWorkloadVerifier {
             }
             String containerId = runningContainer(pod, target.containerName());
             var podOwner = controller(podMetadata, "ReplicaSet");
+            verificationStep = "replica-set";
             var replicaSet = api.replicaSet(target.k8sNamespace(), text(podOwner, "name"));
             requireKind(replicaSet, "apps/v1", "ReplicaSet");
             var replicaMetadata = metadata(replicaSet, target.k8sNamespace(), text(podOwner, "name"));
@@ -95,6 +98,7 @@ public class DdcConfigWorkloadVerifier {
             var deploymentOwner = controller(replicaMetadata, "Deployment");
             if (!target.deploymentName().equals(text(deploymentOwner, "name"))
                     || !target.workloadUid().equals(text(deploymentOwner, "uid"))) throw denied();
+            verificationStep = "deployment";
             var deployment = api.deployment(target.k8sNamespace(), target.deploymentName());
             requireKind(deployment, "apps/v1", "Deployment");
             var deploymentMetadata = metadata(deployment, target.k8sNamespace(), target.deploymentName());
@@ -116,7 +120,13 @@ public class DdcConfigWorkloadVerifier {
         } catch (DdcKubernetesApiClient.NotFound absent) {
             throw invalidProof();
         } catch (DdcKubernetesApiClient.Unavailable authorityFailure) {
+            log.warn("Configuration workload authority unavailable step={} reason=kubernetes-exchange", verificationStep);
             throw unavailable();
+        } catch (Rejected rejected) {
+            if (rejected.status() == HttpStatus.SERVICE_UNAVAILABLE) {
+                log.warn("Configuration workload authority unavailable step={} reason=kubernetes-object-state", verificationStep);
+            }
+            throw rejected;
         } catch (IllegalArgumentException malformedProof) {
             throw invalidProof();
         }

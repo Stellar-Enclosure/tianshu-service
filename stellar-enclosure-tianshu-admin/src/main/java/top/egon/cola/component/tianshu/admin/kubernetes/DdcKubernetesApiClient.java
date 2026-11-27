@@ -499,7 +499,10 @@ public class DdcKubernetesApiClient implements AutoCloseable {
                         && status.path("code").intValue() == 404) throw new NotFound();
                 throw new Unavailable();
             }
-            if (response.statusCode() < 200 || response.statusCode() >= 300) throw new Unavailable();
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                log.warn("Kubernetes workload authority returned HTTP {}", response.statusCode());
+                throw new Unavailable();
+            }
             var result = mapper.readTree(response.body());
             if (result == null || !result.isObject()) throw new Unavailable();
             return result;
@@ -509,6 +512,9 @@ public class DdcKubernetesApiClient implements AutoCloseable {
             Thread.currentThread().interrupt();
             throw new Unavailable();
         } catch (IOException | ExecutionException | TimeoutException | RuntimeException failure) {
+            Throwable cause = failure instanceof ExecutionException && failure.getCause() != null
+                    ? failure.getCause() : failure;
+            log.warn("Kubernetes workload authority exchange failed type={}", cause.getClass().getSimpleName());
             throw new Unavailable();
         } finally {
             if (pending != null && !pending.isDone()) pending.cancel(true);
