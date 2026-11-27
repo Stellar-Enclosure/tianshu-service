@@ -170,7 +170,8 @@ public final class DdcConfigWorkerApplicationConfiguration {
         return Map.copyOf(values);
     }
 
-    @Import({PersistenceApplication.class, DdcConfigItemRepositoryImpl.class, DdcConfigVersionRepositoryImpl.class,
+    @Import({PersistenceApplication.class, DdcWorkerPrometheusConfiguration.class,
+            DdcConfigItemRepositoryImpl.class, DdcConfigVersionRepositoryImpl.class,
             DdcPublishTaskRepositoryImpl.class, DdcConfigDispatchDeliveryHandler.class,
             DdcOperationLogOutboxAdapter.ProducerConfiguration.class})
     @ImportAutoConfiguration(EgonOperationLogAutoConfiguration.class)
@@ -245,7 +246,8 @@ public final class DdcConfigWorkerApplicationConfiguration {
         }
     }
 
-    @Import({PersistenceApplication.class, DdcConfigWorkloadObservationRepositoryImpl.class,
+    @Import({PersistenceApplication.class, DdcWorkerPrometheusConfiguration.class,
+            DdcConfigWorkloadObservationRepositoryImpl.class,
             DdcServiceObservationRepositoryImpl.class, DdcServiceObservationBindings.class})
     public static class ObserverApplication {
         @Bean("stellarWorkerProbe")
