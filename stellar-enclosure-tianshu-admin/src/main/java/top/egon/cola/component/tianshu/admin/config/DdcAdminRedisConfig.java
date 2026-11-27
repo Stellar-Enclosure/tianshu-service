@@ -39,6 +39,7 @@ public class DdcAdminRedisConfig {
                 redis.getHost(),
                 redis.getPort(),
                 redis.getPassword(),
+                redis.getUsername(),
                 redis.getDatabase()
         );
     }

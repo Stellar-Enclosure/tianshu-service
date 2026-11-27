@@ -98,6 +98,8 @@ public class DdcAdminProperties {
 
         private int port = 6379;
 
+        private String username;
+
         private String password;
 
         private int database = 0;
@@ -148,6 +150,14 @@ public class DdcAdminProperties {
 
         public void setPort(int port) {
             this.port = port;
+        }
+
+        public String getUsername() {
+            return username;
+        }
+
+        public void setUsername(String username) {
+            this.username = username;
         }
 
         public String getPassword() {
