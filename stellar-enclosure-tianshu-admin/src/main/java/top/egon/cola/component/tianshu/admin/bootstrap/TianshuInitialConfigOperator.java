@@ -116,6 +116,8 @@ public final class TianshuInitialConfigOperator {
             verifyOperatorJobAndTargets(command, environment);
             try (var context = new AnnotationConfigApplicationContext()) {
                 context.setAllowBeanDefinitionOverriding(false);
+                // Match the production component-scan names used by repository qualifiers.
+                context.setBeanNameGenerator(new AnnotationBeanNameGenerator());
                 context.setEnvironment(environment);
                 context.register(OperatorApplication.class);
                 context.refresh();
