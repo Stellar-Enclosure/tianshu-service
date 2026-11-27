@@ -27,6 +27,8 @@ import org.springframework.boot.jackson2.autoconfigure.Jackson2AutoConfiguration
 import org.springframework.boot.jdbc.autoconfigure.DataSourceTransactionManagerAutoConfiguration;
 import org.springframework.boot.transaction.autoconfigure.TransactionAutoConfiguration;
 import org.springframework.boot.validation.autoconfigure.ValidationAutoConfiguration;
+import org.springframework.beans.factory.BeanCreationException;
+import org.springframework.beans.factory.NoSuchBeanDefinitionException;
 import org.springframework.context.annotation.*;
 import org.springframework.core.AliasRegistry;
 import org.springframework.core.env.*;
@@ -156,8 +158,29 @@ public final class TianshuInitialConfigOperator {
             // Do not print messages/causes: JDBC, YAML and Spring binding errors can retain private input.
             status.println(rejected instanceof GuardRejected guard ? "CONFIG_OPERATOR_REJECTED:" + guard.getMessage()
                     : "CONFIG_OPERATOR_REJECTED_OR_COMMIT_UNCONFIRMED:" + rejected.getClass().getSimpleName());
+            printSafeDependency(status, rejected);
             System.exit(1);
         } finally { deadline.shutdownNow(); }
+    }
+
+    private static void printSafeDependency(PrintStream status, Throwable failure) {
+        Throwable cause = failure;
+        for (int depth = 0; cause != null && depth < 12; depth++, cause = cause.getCause()) {
+            if (cause instanceof BeanCreationException bean && safeBeanName(bean.getBeanName())) {
+                status.println("CONFIG_OPERATOR_FAILED_BEAN:" + bean.getBeanName());
+            }
+            if (cause instanceof NoSuchBeanDefinitionException missing && missing.getBeanType() != null) {
+                String type = missing.getBeanType().getName();
+                if (safeBeanName(type)) status.println("CONFIG_OPERATOR_MISSING_TYPE:" + type);
+            }
+        }
+        if (failure.getCause() != null) {
+            status.println("CONFIG_OPERATOR_CAUSE_TYPE:" + failure.getCause().getClass().getSimpleName());
+        }
+    }
+
+    private static boolean safeBeanName(String value) {
+        return value != null && value.matches("[A-Za-z0-9_.$-]{1,180}");
     }
 
     private static void validateCommand(Command c) {
@@ -368,7 +391,7 @@ public final class TianshuInitialConfigOperator {
     @MapperScan(basePackageClasses = DdcConfigItemMapper.class, lazyInitialization = "true")
     @Import({DdcTenantRegistry.class, DdcTenantContextExecutor.class, DdcConfigPublicationPolicyConfiguration.class,
             DdcConfigDeliveryPersistenceConfiguration.class, DdcDatabaseReadyValidator.class,
-            DdcOutboxConfiguration.class, DdcAdminOutboxDispatchConfiguration.class,
+            DdcOutboxConfiguration.class,
             DdcOperationLogOutboxAdapter.ProducerConfiguration.class,
             DdcConfigItemRepositoryImpl.class, DdcConfigItemConverterImpl.class,
             DdcConfigVersionRepositoryImpl.class, DdcConfigVersionConverterImpl.class,
