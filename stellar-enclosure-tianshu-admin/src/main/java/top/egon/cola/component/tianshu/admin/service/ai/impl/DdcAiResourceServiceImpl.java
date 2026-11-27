@@ -138,7 +138,6 @@ public class DdcAiResourceServiceImpl implements DdcAiResourceService {
     @Qualifier("ddcAiResourceResultConverterImpl")
     private final DdcAiResourceResultConverter resultConverter;
 
-    @Qualifier("simpleMeterRegistry")
     private final MeterRegistry meterRegistry;
 
     @Qualifier("ddcAiContentStrategyRegistry")
