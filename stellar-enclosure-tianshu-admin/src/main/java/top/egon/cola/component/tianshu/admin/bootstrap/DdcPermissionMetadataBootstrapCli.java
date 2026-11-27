@@ -71,10 +71,11 @@ public final class DdcPermissionMetadataBootstrapCli {
             java.util.Arrays.fill(secret, (byte) 0);
             String receipt;
             try (var connection = DriverManager.getConnection(database.jdbcUrl(), credentials)) {
-                try (var statement = connection.prepareStatement("SELECT datname, oid::text, pg_catalog.pg_get_userbyid(datdba), current_user FROM pg_catalog.pg_database WHERE datname=pg_catalog.current_database()")) {
+                try (var statement = connection.prepareStatement("SELECT datname, oid::text, pg_catalog.pg_get_userbyid(datdba), current_user, session_user FROM pg_catalog.pg_database WHERE datname=pg_catalog.current_database()")) {
                     try (var rows = statement.executeQuery()) {
                         if (!rows.next() || !database.databaseName().equals(rows.getString(1)) || !database.databaseOid().equals(rows.getString(2))
-                                || !database.databaseOwner().equals(rows.getString(3)) || !database.username().equals(rows.getString(4))) {
+                                || !database.databaseOwner().equals(rows.getString(3))
+                                || !database.acceptsLogin(rows.getString(4), rows.getString(5))) {
                             throw new IllegalArgumentException("database identity mismatch");
                         }
                     }
@@ -201,7 +202,41 @@ public final class DdcPermissionMetadataBootstrapCli {
             DdcPermissionMetadataBootstrapCommand.id(databaseOid);
             if (!uri.getRawPath().equals("/" + databaseName) || !"public".equals(schema)
                     || passwordFile == null || !Path.of(passwordFile).isAbsolute()) DdcPermissionMetadataBootstrapCommand.invalid();
+            if (pairedMigrationLogin(username, databaseOwner)) {
+                validateMigrationTls(uri.getRawQuery());
+            }
         }
+
+        boolean acceptsLogin(String effectiveRole, String sessionRole) {
+            String expectedEffectiveRole = pairedMigrationLogin(username, databaseOwner) ? databaseOwner : username;
+            return username.equals(sessionRole) && expectedEffectiveRole.equals(effectiveRole);
+        }
+
+        private static boolean pairedMigrationLogin(String login, String owner) {
+            return owner.endsWith("_owner") && login.equals(owner.substring(0, owner.length() - "_owner".length()) + "_migrate");
+        }
+
+        private static void validateMigrationTls(String query) {
+            Map<String, String> settings = new HashMap<>();
+            if (query != null) {
+                for (String pair : query.split("&", -1)) {
+                    String[] option = pair.split("=", 2);
+                    if (option.length != 2 || settings.putIfAbsent(option[0], option[1]) != null) {
+                        DdcPermissionMetadataBootstrapCommand.invalid();
+                    }
+                }
+            }
+            String rootOption = settings.get("sslrootcert");
+            if (!"verify-full".equals(settings.get("sslmode")) || rootOption == null) {
+                DdcPermissionMetadataBootstrapCommand.invalid();
+            }
+            Path rootCertificate = Path.of(java.net.URLDecoder.decode(rootOption, StandardCharsets.UTF_8));
+            if (!rootCertificate.isAbsolute() || !rootCertificate.normalize().equals(rootCertificate)
+                    || !Files.isRegularFile(rootCertificate) || !Files.isReadable(rootCertificate)) {
+                DdcPermissionMetadataBootstrapCommand.invalid();
+            }
+        }
+
         Map<String, Object> identity() {
             return Map.of("logicalDataSource", logicalDataSource, "jdbcUrl", jdbcUrl, "username", username,
                     "schema", schema, "databaseName", databaseName, "databaseOid", databaseOid, "databaseOwner", databaseOwner);

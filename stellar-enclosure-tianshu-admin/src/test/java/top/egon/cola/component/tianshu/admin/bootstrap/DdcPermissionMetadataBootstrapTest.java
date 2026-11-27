@@ -30,6 +30,29 @@ class DdcPermissionMetadataBootstrapTest {
     @TempDir Path temporary;
 
     @Test
+    void pairedMigrationLoginRequiresVerifyFullAndTheRealEffectiveOwner() throws Exception {
+        Path ca = Files.writeString(temporary.resolve("ca.crt"), "fixture");
+        String address = "jdbc:postgresql://pg-test.internal:5432/tianshu_test";
+        var database = metadataDatabase(address + "?sslmode=verify-full&sslrootcert=" + ca, "tianshu_migrate");
+        assertTrue(database.acceptsLogin("tianshu_owner", "tianshu_migrate"));
+        assertFalse(database.acceptsLogin("tianshu_migrate", "tianshu_migrate"));
+        assertFalse(database.acceptsLogin("tianshu_owner", "neighbor_migrate"));
+        assertThrows(IllegalArgumentException.class, () -> metadataDatabase(address, "tianshu_migrate"));
+        assertThrows(IllegalArgumentException.class,
+                () -> metadataDatabase(address + "?sslmode=require&sslrootcert=" + ca, "tianshu_migrate"));
+        assertThrows(IllegalArgumentException.class,
+                () -> metadataDatabase(address + "?sslmode=verify-full&sslrootcert=relative.crt", "tianshu_migrate"));
+        assertThrows(IllegalArgumentException.class,
+                () -> metadataDatabase(address + "?sslmode=verify-full&sslmode=require&sslrootcert=" + ca, "tianshu_migrate"));
+        assertTrue(metadataDatabase(address, "existing_operator").acceptsLogin("existing_operator", "existing_operator"));
+    }
+
+    private DdcPermissionMetadataBootstrapCli.Database metadataDatabase(String url, String login) {
+        return new DdcPermissionMetadataBootstrapCli.Database(1, "tianshu_0", url, login,
+                temporary.resolve("password").toString(), "public", "tianshu_test", "17153", "tianshu_owner");
+    }
+
+    @Test
     void bootstrapReceiptUsesItsDedicatedTableWithoutReadingOrWritingOrdinaryLogs() throws Exception {
         var fixture = database(null, false);
         new DdcPermissionMetadataBootstrapRepository("metadata", CLOCK)
