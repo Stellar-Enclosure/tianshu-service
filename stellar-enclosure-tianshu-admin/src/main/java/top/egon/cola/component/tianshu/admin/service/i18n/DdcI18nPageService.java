@@ -223,7 +223,7 @@ public class DdcI18nPageService {
         scopes.require(scope, preflightCapability);
         validation.key(pageCode);
         validation.locale(locale);
-        var selection = activations.resolve(target(scope, catalogScopeId), activationVersion);
+        var selection = activations.resolveBundle(target(scope, catalogScopeId), activationVersion);
         return Objects.requireNonNull(readTransaction.execute(status -> {
             scopes.require(scope, DdcAdminCapability.I18N_READ);
             var rows = sourceRows(selection, pageCode, true);

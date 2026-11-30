@@ -58,10 +58,12 @@ class DdcI18nPageServiceTest {
         when(scopes.require(eq(PAGE_SCOPE), any())).thenReturn(7L);
         var descriptor = DdcI18nBundleAssemblerTest.descriptor();
         var selection = new DdcCatalogSelectionBO(901L, descriptor, List.of(new DdcCatalogSelectionBO.Member("order-admin", "1", request().sourceVersion(), 701L)));
-        when(activations.resolve(eq(SCOPE), anyString())).thenAnswer(call -> {
+        org.mockito.stubbing.Answer<DdcCatalogSelectionBO> select = call -> {
             assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
             return selection;
-        });
+        };
+        when(activations.resolve(eq(SCOPE), anyString())).thenAnswer(select);
+        when(activations.resolveBundle(eq(SCOPE), anyString())).thenAnswer(select);
         source = DdcI18nBundleAssemblerTest.source("orders", "title", Map.of("zh-CN", "源 {{name}}", "en-US", "Source {{name}}"));
         when(messages.findByActivationPage(eq(501L), eq(901L), eq("orders"), anyBoolean(), eq(0L), eq(64))).thenReturn(List.of(source));
         when(metadataScopes.lockEnabledTarget(501L)).thenAnswer(call -> {
@@ -182,7 +184,7 @@ class DdcI18nPageServiceTest {
         assertThat(service.adminBundle(PAGE_SCOPE, "501", "9", "orders", "en-US").messages()).containsKey("title");
         var checked = inOrder(scopes, activations, messages);
         checked.verify(scopes).require(PAGE_SCOPE, DdcAdminCapability.READ);
-        checked.verify(activations).resolve(SCOPE, "9");
+        checked.verify(activations).resolveBundle(SCOPE, "9");
         checked.verify(scopes).require(PAGE_SCOPE, DdcAdminCapability.I18N_READ);
         checked.verify(messages).findByActivationPage(501L, 901L, "orders", true, 0L, 64);
         verifyNoMoreInteractions(scopes);

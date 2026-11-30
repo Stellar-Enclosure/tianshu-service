@@ -4,16 +4,27 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.slf4j.MDC;
+import org.springframework.aop.Advisor;
+import org.springframework.aop.framework.Advised;
 import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.aop.support.StaticMethodMatcherPointcut;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
+import org.springframework.beans.factory.config.BeanDefinition;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Role;
+import org.springframework.core.annotation.AnnotationAwareOrderComparator;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.authorization.method.AuthorizationInterceptorsOrder;
 import org.springframework.security.authorization.method.AuthorizationManagerBeforeMethodInterceptor;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -55,6 +66,7 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -69,6 +81,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -85,7 +98,7 @@ import static top.egon.cola.component.tianshu.api.catalog.DdcLogicalCatalogContr
 
 /** Real MVC and compiled fields from both permission-producer modules. */
 @EnabledIfSystemProperty(named = "permission.producer.enabled", matches = "true")
-class DdcLogicalCatalogOutputAdviceTest {
+class DdcLogicalCatalogOutputConfigurationTest {
     private static final String APP_NAME_FIELD = "tianshu.field.DdcManagementApp.appName";
     private static final String ARTIFACT = "a".repeat(64);
     private static final Instant NOW = Instant.parse("2026-11-28T00:00:00Z");
@@ -101,8 +114,8 @@ class DdcLogicalCatalogOutputAdviceTest {
     private MockHttpServletResponse responseInFlight;
 
     @Test
-    void allFourCatalogResponsesKeepTheirOriginalShapeWithThreePolicyReadsEach() throws Exception {
-        MockMvc mvc = mvc(false, false);
+    void allFourCatalogResponsesKeepTheirOriginalShapeWithTwoPolicyReadsEach() throws Exception {
+        MockMvc mvc = mvc(false);
         when(queries.findApplication("app-public")).thenReturn(Optional.of(APPLICATION));
         when(queries.listApplications("biz-public", null)).thenReturn(Collections.nCopies(16, APPLICATION));
         when(queries.findBusiness("biz-public")).thenReturn(Optional.of(BUSINESS));
@@ -112,57 +125,97 @@ class DdcLogicalCatalogOutputAdviceTest {
                 .andExpect(status().isOk()).andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(header().string("Cache-Control", "no-store")).andExpect(header().string("Vary", "Authorization"))
                 .andExpect(content().json(json.writeValueAsString(APPLICATION), org.springframework.test.json.JsonCompareMode.STRICT));
-        assertThat(policyReads.getAndSet(0)).isEqualTo(3);
+        assertThat(policyReads.getAndSet(0)).isEqualTo(2);
         mvc.perform(get(APPLICATIONS_PATH).param("businessId", "biz-public"))
                 .andExpect(status().isOk()).andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(content().json(json.writeValueAsString(Collections.nCopies(16, APPLICATION)),
                         org.springframework.test.json.JsonCompareMode.STRICT));
-        assertThat(policyReads.getAndSet(0)).isEqualTo(3);
+        assertThat(policyReads.getAndSet(0)).isEqualTo(2);
         mvc.perform(get(BUSINESS_PATH).param("id", "biz-public"))
                 .andExpect(status().isOk()).andExpect(content().json(json.writeValueAsString(BUSINESS)));
-        assertThat(policyReads.getAndSet(0)).isEqualTo(3);
+        assertThat(policyReads.getAndSet(0)).isEqualTo(2);
         mvc.perform(get(BUSINESSES_PATH)).andExpect(status().isOk())
                 .andExpect(content().json(json.writeValueAsString(List.of(BUSINESS))));
-        assertThat(policyReads.get()).isEqualTo(3);
+        assertThat(policyReads.get()).isEqualTo(2);
     }
 
     @Test
     void compiledWriterStillOmitsAFieldWithoutReadPermission() throws Exception {
-        MockMvc mvc = mvc(true, false);
+        MockMvc mvc = mvc(true);
         when(queries.findApplication("app-public")).thenReturn(Optional.of(APPLICATION));
 
         mvc.perform(get(APPLICATION_PATH).param("id", "app-public"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.id").value("app-public"))
                 .andExpect(jsonPath("$.appName").doesNotExist());
-        assertThat(policyReads.get()).isEqualTo(3);
+        assertThat(policyReads.get()).isEqualTo(2);
     }
 
     @Test
     void finalRevocationDiscardsEveryCatalogByteAndKeepsTheNativeDenial() throws Exception {
-        MockMvc mvc = mvc(false, true);
+        MockMvc mvc = mvc(false, TerminalChange.FIELD);
         when(queries.findApplication("app-public")).thenReturn(Optional.of(APPLICATION));
 
         mvc.perform(get(APPLICATION_PATH).param("id", "app-public"))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.errorCode").value("TIANSHU_CATALOG_ACCESS_DENIED"))
                 .andExpect(jsonPath("$.id").doesNotExist()).andExpect(jsonPath("$.appName").doesNotExist());
+        assertThat(policyReads.get()).isEqualTo(2);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = TerminalChange.class, names = {"POLICY", "CATALOG", "SCOPE", "BINDING", "EXPIRED"})
+    void changedOrExpiredTerminalPolicyDiscardsAllOutput(TerminalChange change) throws Exception {
+        MockMvc mvc = mvc(false, change);
+        when(queries.findApplication("app-public")).thenReturn(Optional.of(APPLICATION));
+
+        mvc.perform(get(APPLICATION_PATH).param("id", "app-public"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.id").doesNotExist());
+        assertThat(policyReads.get()).isEqualTo(2);
+    }
+
+    @Test
+    void methodDenialPreventsQueryAndASecondRequestDoesNotReuseTheFirstPolicy() throws Exception {
+        MockMvc mvc = mvc(false, TerminalChange.DENY_FIRST_REQUEST);
+        when(queries.findApplication("app-public")).thenReturn(Optional.of(APPLICATION));
+
+        mvc.perform(get(APPLICATION_PATH).param("id", "app-public"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.id").doesNotExist());
+        verifyNoInteractions(queries);
+        assertThat(policyReads.get()).isEqualTo(1);
+
+        mvc.perform(get(APPLICATION_PATH).param("id", "app-public"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value("app-public"));
         assertThat(policyReads.get()).isEqualTo(3);
     }
 
     @Test
+    void replacingTheVerifiedIdentityInsideTheMethodDiscardsAllOutput() throws Exception {
+        MockMvc mvc = mvc(false);
+        when(queries.findApplication("app-public")).thenAnswer(call -> {
+            SecurityContextHolder.getContext().setAuthentication(caller());
+            return Optional.of(APPLICATION);
+        });
+
+        mvc.perform(get(APPLICATION_PATH).param("id", "app-public"))
+                .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.errorCode").value("TIANSHU_CATALOG_UNAVAILABLE"))
+                .andExpect(jsonPath("$.id").doesNotExist());
+        assertThat(policyReads.get()).isEqualTo(1);
+    }
+
+    @Test
     void oversizedCatalogRemainsUncommittedAndUsesTheNativeUnavailableResponse() throws Exception {
-        MockMvc mvc = mvc(false, false);
+        MockMvc mvc = mvc(false);
         var oversized = new DdcManagementApp("large", "biz-public", "catalog", "app-code", "x".repeat(1024 * 1024), true, true);
         when(queries.listApplications("biz-public", null)).thenReturn(Collections.nCopies(9, oversized));
 
         mvc.perform(get(APPLICATIONS_PATH).param("businessId", "biz-public"))
                 .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.errorCode").value("TIANSHU_CATALOG_UNAVAILABLE"))
                 .andExpect(result -> assertThat(result.getResponse().getContentAsByteArray()).hasSizeLessThan(512));
-        assertThat(policyReads.get()).isEqualTo(2);
+        assertThat(policyReads.get()).isEqualTo(1);
     }
 
     @Test
     void pointMissAndUnrelatedMvcResponseStayOutsideTheProjection() throws Exception {
-        MockMvc mvc = mvc(false, false);
+        MockMvc mvc = mvc(false);
         when(queries.findApplication("absent")).thenReturn(Optional.empty());
 
         mvc.perform(get(APPLICATION_PATH).param("id", "absent"))
@@ -174,46 +227,62 @@ class DdcLogicalCatalogOutputAdviceTest {
     }
 
     @Test
-    void nonWebWorkerContextDoesNotInstallTheMvcAdvice() {
-        new ApplicationContextRunner().withUserConfiguration(DdcLogicalCatalogOutputAdvice.class)
+    void nonWebWorkerContextDoesNotInstallTheOutputAdvisor() {
+        new ApplicationContextRunner().withUserConfiguration(DdcLogicalCatalogOutputConfiguration.class)
                 .withPropertyValues("egon.cola.platform.tianquan.jianshen.enabled=true")
-                .run(context -> assertThat(context).hasNotFailed().doesNotHaveBean(DdcLogicalCatalogOutputAdvice.class));
+                .run(context -> assertThat(context).hasNotFailed().doesNotHaveBean("ddcLogicalCatalogOutputAdvisor"));
     }
 
     @Test
-    void servletContextWithoutCompiledAuthorizationDoesNotInstallTheMvcAdvice() {
-        new WebApplicationContextRunner().withUserConfiguration(DdcLogicalCatalogOutputAdvice.class)
-                .run(context -> assertThat(context).hasNotFailed().doesNotHaveBean(DdcLogicalCatalogOutputAdvice.class));
+    void servletContextWithoutCompiledAuthorizationDoesNotInstallTheOutputAdvisor() {
+        new WebApplicationContextRunner().withUserConfiguration(DdcLogicalCatalogOutputConfiguration.class)
+                .run(context -> assertThat(context).hasNotFailed().doesNotHaveBean("ddcLogicalCatalogOutputAdvisor"));
     }
 
     @Test
     void unrelatedServletSlicesCanStartWithoutTheCatalogOutputDependencies() {
-        new WebApplicationContextRunner().withUserConfiguration(DdcLogicalCatalogOutputAdvice.class)
+        new WebApplicationContextRunner().withUserConfiguration(DdcLogicalCatalogOutputConfiguration.class)
                 .withPropertyValues("egon.cola.platform.tianquan.jianshen.enabled=true")
-                .withBean(PermissionExecutionGuard.class, () -> mock(PermissionExecutionGuard.class))
-                .withBean(PermissionJsonMapperFactory.class, () -> mock(PermissionJsonMapperFactory.class))
-                .run(context -> assertThat(context).hasNotFailed().hasSingleBean(DdcLogicalCatalogOutputAdvice.class)
+                .run(context -> assertThat(context).hasNotFailed().hasBean("ddcLogicalCatalogOutputAdvisor")
                         .doesNotHaveBean(PermissionServiceOutputProjection.class).doesNotHaveBean(ObjectMapper.class));
     }
 
-    private MockMvc mvc(boolean omitName, boolean revokeAtFence) throws Exception {
+    @Test
+    void servletContextRegistersTheOutputAdvisorAheadOfCompiledMethodAuthorization() {
+        new WebApplicationContextRunner().withUserConfiguration(DdcLogicalCatalogOutputConfiguration.class, CatalogMethodSecurityFixture.class)
+                .withPropertyValues("egon.cola.platform.tianquan.jianshen.enabled=true")
+                .withBean(PermissionExecutionGuard.class, () -> mock(PermissionExecutionGuard.class))
+                .withBean(DdcLogicalCatalogQueryService.class, () -> queries)
+                .withBean(DdcLogicalCatalogController.class)
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    var catalog = (Advised) context.getBean(DdcLogicalCatalogController.class);
+                    assertThat(catalog.getAdvisors()).containsSubsequence(
+                            context.getBean("ddcLogicalCatalogOutputAdvisor", Advisor.class),
+                            context.getBean("testCatalogMethodAuthorizationAdvisor", Advisor.class));
+                });
+    }
+
+    private MockMvc mvc(boolean omitName) throws Exception {
+        return mvc(omitName, TerminalChange.NONE);
+    }
+
+    private MockMvc mvc(boolean omitName, TerminalChange change) throws Exception {
         PermissionManifest manifest = compiledCatalog(omitName);
         var digests = new PermissionManifestCanonicalizer().digests(manifest);
         var binding = new RuntimePolicyBinding("tianshu-java", "1", ARTIFACT, digests.policyDigest(), digests.manifestDigest());
         Set<String> keys = manifest.resources().stream().map(PermissionManifest.ResourceDefinition::key).collect(Collectors.toSet());
-        Set<String> revoked = new HashSet<>(keys);
-        revoked.remove(APP_NAME_FIELD);
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
         var registry = new PermissionPolicyRegistry(manifest, ARTIFACT, clock, List.of(CATALOG));
         Rbac3AuthorizationClient authority = mock(Rbac3AuthorizationClient.class);
         when(authority.fetchPolicy(eq("tianshu"), any(ServiceIdentityPrincipal.class))).thenAnswer(invocation -> {
-            boolean finalRead = policyReads.incrementAndGet() == 3;
+            int count = policyReads.incrementAndGet();
+            boolean finalRead = count == (change == TerminalChange.DENY_FIRST_REQUEST ? 3 : 2);
             if (finalRead) {
                 assertThat(responseInFlight.isCommitted()).isFalse();
                 assertThat(responseInFlight.getContentAsByteArray()).isEmpty();
             }
-            return new ServicePolicySnapshot(CATALOG, "1", "1", binding,
-                    finalRead && revokeAtFence ? revoked : keys, NOW.plusSeconds(30));
+            return policy(binding, keys, change, count, finalRead);
         });
         var servicePolicy = new PermissionServicePolicyGuard(registry, authority, "tianshu", clock);
         var users = new CurrentRbac3User();
@@ -222,19 +291,18 @@ class DdcLogicalCatalogOutputAdviceTest {
         var fields = new PermissionJsonMapperFactory(users, SensitiveStrategyRegistry.defaults(), registry,
                 new PermissionFieldBindingGuard(registry, users, servicePolicy));
         var projectionBeans = new StaticListableBeanFactory(Map.of("projection", new PermissionServiceOutputProjection(execution),
-                "jacksonObjectMapper", json));
-        var advice = new DdcLogicalCatalogOutputAdvice(projectionBeans.getBeanProvider(PermissionServiceOutputProjection.class),
-                execution, fields, projectionBeans.getBeanProvider(ObjectMapper.class));
-        var authorization = new Rbac3MethodAuthorizationManager(mock(AuthorizationService.class), execution);
+                "fields", fields, "jacksonObjectMapper", json));
+        var output = new DdcLogicalCatalogOutputConfiguration().ddcLogicalCatalogOutputAdvisor(
+                projectionBeans.getBeanProvider(PermissionServiceOutputProjection.class),
+                projectionBeans.getBeanProvider(PermissionJsonMapperFactory.class),
+                projectionBeans.getBeanProvider(ObjectMapper.class));
+        var method = methodAuthorization(execution);
+        List<Advisor> advisors = new ArrayList<>(List.of(method, output));
+        AnnotationAwareOrderComparator.sort(advisors);
         var proxy = new ProxyFactory(new DdcLogicalCatalogController(queries));
         proxy.setProxyTargetClass(true);
-        proxy.addAdvisor(new AuthorizationManagerBeforeMethodInterceptor(new StaticMethodMatcherPointcut() {
-            @Override public boolean matches(Method method, Class<?> targetClass) {
-                return authorization.supports(method, targetClass);
-            }
-        }, authorization));
+        advisors.forEach(proxy::addAdvisor);
         return MockMvcBuilders.standaloneSetup(proxy.getProxy(), new UnrelatedController())
-                .setControllerAdvice(advice)
                 .setMessageConverters(new MappingJackson2HttpMessageConverter(fields.forTransport(json)))
                 .addFilters((request, response, chain) -> {
                     responseInFlight = (MockHttpServletResponse) response;
@@ -247,6 +315,45 @@ class DdcLogicalCatalogOutputAdviceTest {
                         SecurityContextHolder.clearContext();
                     }
                 }).build();
+    }
+
+    private static AuthorizationManagerBeforeMethodInterceptor methodAuthorization(PermissionExecutionGuard execution) {
+        var authorization = new Rbac3MethodAuthorizationManager(mock(AuthorizationService.class), execution);
+        var interceptor = new AuthorizationManagerBeforeMethodInterceptor(new StaticMethodMatcherPointcut() {
+            @Override public boolean matches(Method method, Class<?> targetClass) {
+                return authorization.supports(method, targetClass);
+            }
+        }, authorization);
+        interceptor.setOrder(AuthorizationInterceptorsOrder.PRE_AUTHORIZE.getOrder() + 1);
+        return interceptor;
+    }
+
+    private static ServicePolicySnapshot policy(RuntimePolicyBinding binding, Set<String> keys, TerminalChange change,
+            int count, boolean finalRead) {
+        var activeKeys = new HashSet<>(keys);
+        if (change == TerminalChange.DENY_FIRST_REQUEST && count == 1) {
+            activeKeys.removeIf(key -> key.startsWith("tianshu.api.logicalCatalog."));
+        }
+        if (!finalRead) return new ServicePolicySnapshot(CATALOG, "1", "1", binding, activeKeys, NOW.plusSeconds(30));
+        if (change == TerminalChange.FIELD) activeKeys.remove(APP_NAME_FIELD);
+        var scope = change == TerminalChange.SCOPE
+                ? new CatalogScope("11", "20", "xingyuan", "tianshu", "default", "test") : CATALOG;
+        var producer = change == TerminalChange.BINDING
+                ? new RuntimePolicyBinding(binding.producerId(), "2", "d".repeat(64), binding.policyDigest(), binding.manifestDigest()) : binding;
+        return new ServicePolicySnapshot(scope, change == TerminalChange.CATALOG ? "2" : "1", change == TerminalChange.POLICY ? "2" : "1",
+                producer, activeKeys, change == TerminalChange.EXPIRED ? NOW : NOW.plusSeconds(30));
+    }
+
+    private enum TerminalChange { NONE, FIELD, POLICY, CATALOG, SCOPE, BINDING, EXPIRED, DENY_FIRST_REQUEST }
+
+    @Configuration(proxyBeanMethods = false)
+    @EnableMethodSecurity(proxyTargetClass = true)
+    static class CatalogMethodSecurityFixture {
+        @Bean
+        @Role(BeanDefinition.ROLE_INFRASTRUCTURE)
+        Advisor testCatalogMethodAuthorizationAdvisor(PermissionExecutionGuard execution) {
+            return methodAuthorization(execution);
+        }
     }
 
     private PermissionManifest compiledCatalog(boolean omitName) throws IOException {
