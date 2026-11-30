@@ -69,7 +69,8 @@ class DdcAdminContextSmokeTest {
                 Map.entry("TIANQUAN_SHOUBING_IDENTITY_RESOURCE_URI", "https://resource.example/identity"),
                 Map.entry("TIANSHU_CATALOG_SCOPE_ID", "30"),
                 Map.entry("TIANSHU_CATALOG_TENANT_ID", "10"),
-                Map.entry("TIANSHU_CATALOG_NAMESPACE", "default"),
+                Map.entry("TIANSHU_CATALOG_NAMESPACE", "console-metadata"),
+                Map.entry("DEPLOYMENT_NAMESPACE", "stellar-platform-test"),
                 Map.entry("DEPLOYMENT_ENV", "test")
         ).forEach((name, value) -> values.add(name, () -> value));
     }
@@ -99,6 +100,18 @@ class DdcAdminContextSmokeTest {
                         "name", "stellar-enclosure-tianshu-admin",
                         "version", version
                 ));
+    }
+
+    @Test
+    void consoleLanguagesUseThePermissionCatalogNamespace() {
+        String catalogNamespace = environment.getRequiredProperty(
+                "egon.cola.platform.tianquan.jianshen.runtime.catalog-scopes[0].namespace-code");
+
+        assertThat(catalogNamespace).isEqualTo("console-metadata");
+        assertThat(environment.getRequiredProperty("egon.cola.component.tianshu.admin.ui-i18n.namespace-code"))
+                .isEqualTo(catalogNamespace);
+        assertThat(environment.getRequiredProperty("egon.cola.component.tianshu.namespace"))
+                .isEqualTo("stellar-platform-test");
     }
 
     @Test

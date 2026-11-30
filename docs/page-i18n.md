@@ -102,24 +102,24 @@ Tianshu 管理前端的 14 条业务路由及公共组件已统一读取中心�
 | 接口 | 用途与权限 |
 |---|---|
 | `GET /api/v1/tianshu/i18n/public/bundle?locale=...` | 匿名只读静态登录包，不访问数据库或企业文案 |
-| `GET /api/v1/tianshu/i18n/admin/bootstrap` | READ；返回固定管理台作用域、已发布支持语言和是否允许初始化 |
-| `GET /api/v1/tianshu/i18n/admin/bundle?pageCode=...&locale=...` | READ；内置默认文案叠加企业已发布公共与页面文案 |
-| `POST /api/v1/tianshu/i18n/admin/initialize` | 同时需要 READ、WRITE、PUBLISH；在单个事务中创建并发布缺失的 catalog 页 |
+| `GET /api/v1/tianshu/i18n/admin/bootstrap` | READ；返回固定管理台作用域、可选语言和页面目录 |
+| `GET /api/v1/tianshu/i18n/admin/bundle` | READ；传入 `catalogScopeId`、`catalogActivationVersion`、`pageCode` 和 `locale`，读取指定激活版本的源文案和已发布覆盖项 |
+| `POST /api/v1/tianshu/i18n/admin/initialize` | 已停用，返回 `TIANSHU_I18N_MANIFEST_REQUIRED`（409） |
 
 私有接口仍要求预期租户校验头，不允许请求参数改变作用域或选择其他租户。公开接口只返回
 `tianshu.auth`，即使传入别的 pageCode/tenant 参数也不会改变目标。Edge 只对精确 GET 公开路径
-放行并剥离身份凭据，其他管理及语言包路径继续鉴权。前端的初始化、草稿保存和发布在发送前取得
+放行并剥离身份凭据，其他管理及语言包路径继续鉴权。前端的草稿保存和发布在发送前取得
 当前 BFF 会话的 CSRF 校验信息，等待期间身份变化会取消写入，不重放旧请求。
 
 管理台作用域由 `egon.cola.component.tianshu.admin.ui-i18n` 配置，其默认值分别来自
-`TIANSHU_RESOURCE_BIZ_CODE`（xingyuan）、`DEPLOYMENT_NAMESPACE`（default）、`DEPLOYMENT_ENV`（local）
-和 `TIANSHU_RESOURCE_APP_CODE`（tianshu）。业务页面筛选的 app/scope 不会影响界面语言。
+`TIANSHU_RESOURCE_BIZ_CODE`（xingyuan）、`TIANSHU_CATALOG_NAMESPACE`（default）、`DEPLOYMENT_ENV`（local）
+和 `TIANSHU_RESOURCE_APP_CODE`（tianshu）。这里使用权限目录的逻辑 namespace，与 Kubernetes 命名空间独立。
+业务页面筛选的 app/scope 不会影响界面语言。
 
-在元数据中心选择“查看管理台语言包”，再显式执行“初始化默认文案”。此操作只处理当前企业，
-已有页面（包括未发布草稿）全部跳过；不会自动创建业务域或绑定，也不会覆盖企业定制。
-作用域尚未建立或被禁用时，中心提供内置默认文案，使管理员仍能进入页面修复元数据。
-数据库故障或权限拒绝不会伪装成初始化缺失。企业发布后，已发布文案优先，未配置的新 key 继续用服务端默认值。
-管理台的内置词条作为版本升级的兼容回退，删除企业覆盖项会恢复内置值；普通业务页面语言包仍遵循前文的纯发布内容规则。
+默认文案通过标准 producer Manifest 导入并激活。管理台作用域必须启用且匹配权限目录目标，天枢需要配置
+该目标对应的鉴身 `catalog-authority.bindings` 才能读取激活版本。具体配置和校验见
+[权限元数据持久化文档](permission-metadata-persistence.md#指定激活版本的读取与人工发布s21)。
+企业发布的兼容覆盖项优先于已激活的源文案。删除覆盖项会恢复该版本的源文案。
 
 语言切换先加载当前可见页面的目标语言，成功后更新界面和组件 locale，失败则保留原语言及编辑缓冲。
 只在浏览器存储语言偏好，不持久化企业文案。登录/退出和同企业重新登录均隔离语言缓存。

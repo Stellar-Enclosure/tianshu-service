@@ -301,7 +301,7 @@ egon:
           max-config-bytes: ${TIANSHU_MAX_CONFIG_BYTES:1048576}
           ui-i18n:
             biz-code: ${TIANSHU_RESOURCE_BIZ_CODE:xingyuan}
-            namespace-code: ${DEPLOYMENT_NAMESPACE:default}
+            namespace-code: ${TIANSHU_CATALOG_NAMESPACE:default}
             env: ${DEPLOYMENT_ENV:local}
             app-code: ${TIANSHU_RESOURCE_APP_CODE:tianshu}
           registration:
