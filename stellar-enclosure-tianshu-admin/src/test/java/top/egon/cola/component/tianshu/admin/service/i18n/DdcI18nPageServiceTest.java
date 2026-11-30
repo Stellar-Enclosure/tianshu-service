@@ -169,6 +169,47 @@ class DdcI18nPageServiceTest {
         assertThatThrownBy(() -> service.publication(1L, OPERATION)).isInstanceOf(CommonException.class); verifyNoInteractions(publications);
     }
 
+    @Test void adminBundleChecksReadOnceBeforeTheDescriptorThenRechecksInsideTransaction() {
+        when(scopes.require(PAGE_SCOPE, DdcAdminCapability.READ)).thenAnswer(call -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            return 7L;
+        });
+        when(scopes.require(PAGE_SCOPE, DdcAdminCapability.I18N_READ)).thenAnswer(call -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
+            return 7L;
+        });
+
+        assertThat(service.adminBundle(PAGE_SCOPE, "501", "9", "orders", "en-US").messages()).containsKey("title");
+        var checked = inOrder(scopes, activations, messages);
+        checked.verify(scopes).require(PAGE_SCOPE, DdcAdminCapability.READ);
+        checked.verify(activations).resolve(SCOPE, "9");
+        checked.verify(scopes).require(PAGE_SCOPE, DdcAdminCapability.I18N_READ);
+        checked.verify(messages).findByActivationPage(501L, 901L, "orders", true, 0L, 64);
+        verifyNoMoreInteractions(scopes);
+    }
+
+    @Test void independentLanguageReaderCannotUseManagementBundle() {
+        when(scopes.require(PAGE_SCOPE, DdcAdminCapability.READ)).thenThrow(new CommonException(56407, "denied", "denied"));
+        assertThatThrownBy(() -> service.adminBundle(PAGE_SCOPE, "501", "9", "orders", "en-US"))
+                .isInstanceOfSatisfying(CommonException.class, error -> assertThat(error.getCode()).isEqualTo(56407));
+        verifyNoInteractions(activations, messages, publications);
+
+        assertThat(service.bundle(PAGE_SCOPE, "501", "9", "orders", "en-US").messages()).containsKey("title");
+        verify(scopes, times(2)).require(PAGE_SCOPE, DdcAdminCapability.I18N_READ);
+    }
+
+    @Test void renewedAuthorityOrDisabledScopeStopsAdminBundleBeforeDataReads() {
+        var denied = new org.springframework.security.authorization.AuthorizationDeniedException("PERMISSION_DENIED");
+        var disabled = new CommonException(top.egon.cola.component.tianshu.error.DdcErrorStatus.SCOPE_DISABLED);
+        when(scopes.require(PAGE_SCOPE, DdcAdminCapability.I18N_READ)).thenAnswer(invocation -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
+            throw denied;
+        }).thenThrow(disabled);
+        assertThatThrownBy(() -> service.adminBundle(PAGE_SCOPE, "501", "9", "orders", "en-US")).isSameAs(denied);
+        assertThatThrownBy(() -> service.adminBundle(PAGE_SCOPE, "501", "9", "orders", "en-US")).isSameAs(disabled);
+        verifyNoInteractions(messages, publications, repository);
+    }
+
     @Test void oldUnversionedBundleAndPublishWithoutOperationAreRejected() {
         assertThatThrownBy(() -> service.bundle(PAGE_SCOPE, "orders", "en-US")).isInstanceOf(CommonException.class);
         assertThatThrownBy(() -> service.publish(1L, new DdcI18nPublishCommand("4"))).isInstanceOf(CommonException.class);

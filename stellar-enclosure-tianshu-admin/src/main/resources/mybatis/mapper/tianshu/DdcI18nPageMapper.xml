@@ -50,6 +50,12 @@
         SELECT p.*, n.namespace_code <include refid="FromPage"/><include refid="Scope"/>
         AND p.page_code = #{pageCode}
     </select>
+    <select id="selectPublishedTranslations" resultMap="Page">
+        SELECT p.page_code, p.published_translations <include refid="FromPage"/><include refid="Scope"/>
+        AND p.published_version IS NOT NULL AND p.published_translations IS NOT NULL
+        AND p.page_code IN
+        <foreach collection="pageCodes" item="pageCode" open="(" separator="," close=")">#{pageCode}</foreach>
+    </select>
     <select id="selectPage" resultMap="Page">
         SELECT p.id, p.tenant_id, p.biz_code, p.namespace_id, n.namespace_code, p.env_code, p.app_code,
                p.page_code, p.name, p.default_locale, p.version, p.published_version

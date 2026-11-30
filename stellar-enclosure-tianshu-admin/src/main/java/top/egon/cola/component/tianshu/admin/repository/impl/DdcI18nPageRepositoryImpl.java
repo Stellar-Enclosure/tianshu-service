@@ -14,7 +14,10 @@ import top.egon.cola.component.tianshu.admin.model.dto.DdcI18nScope;
 import top.egon.cola.component.tianshu.admin.model.po.DdcI18nPagePO;
 import top.egon.cola.component.tianshu.admin.model.vo.DdcPageResult;
 import top.egon.cola.component.tianshu.admin.repository.DdcI18nPageRepository;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 @Repository("ddcI18nPageRepository")
 @RequiredArgsConstructor
@@ -42,6 +45,14 @@ public class DdcI18nPageRepositoryImpl extends EgonColaRepository<DdcI18nPageMap
     public Optional<DdcI18nPageBO> findByPageCode(DdcI18nScope scope, String pageCode) {
         return Optional.ofNullable(mapper.selectByPageCode(EgonColaTenantIdProvider.currentTenantId(), scope, pageCode))
                 .map(converter::toTarget);
+    }
+
+    @Override
+    public Map<String, String> findPublishedTranslations(DdcI18nScope scope, List<String> pageCodes) {
+        Long tenantId = EgonColaTenantIdProvider.currentTenantId();
+        if (pageCodes.isEmpty()) return Map.of();
+        return mapper.selectPublishedTranslations(tenantId, scope, pageCodes).stream()
+                .collect(Collectors.toUnmodifiableMap(DdcI18nPagePO::getPageCode, DdcI18nPagePO::getPublishedTranslations));
     }
 
     @Override

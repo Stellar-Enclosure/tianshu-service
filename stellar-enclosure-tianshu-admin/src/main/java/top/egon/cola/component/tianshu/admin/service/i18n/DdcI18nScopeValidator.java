@@ -9,7 +9,6 @@ import top.egon.cola.component.common.core.exception.CommonException;
 import top.egon.cola.component.common.mybatis.business.EgonColaTenantIdProvider;
 import top.egon.cola.component.tianshu.admin.model.dto.DdcI18nScope;
 import top.egon.cola.component.tianshu.admin.repository.DdcI18nPageRepository;
-import top.egon.cola.component.tianshu.admin.repository.DdcNamespaceRepository;
 import top.egon.cola.component.tianshu.admin.repository.DdcNamespaceEnvAppBindingRepository;
 import top.egon.cola.component.tianshu.admin.security.management.DdcAdminCapability;
 import top.egon.cola.component.tianshu.admin.service.metadata.DdcScopeGate;
@@ -20,7 +19,6 @@ import top.egon.cola.platform.tianquan.jianshen.starter.security.Rbac3UserDetail
 public class DdcI18nScopeValidator {
     @Qualifier("ddcScopeGate") private final DdcScopeGate scopeGate;
     @Qualifier("ddcI18nPageRepository") private final DdcI18nPageRepository repository;
-    @Qualifier("ddcNamespaceRepository") private final DdcNamespaceRepository namespaces;
     @Qualifier("ddcNamespaceEnvAppBindingRepository") private final DdcNamespaceEnvAppBindingRepository bindings;
 
     private final top.egon.cola.platform.tianquan.jianshen.starter.permission.PermissionExecutionGuard permissionExecution;
@@ -37,14 +35,28 @@ public class DdcI18nScopeValidator {
 
     private Long require(DdcI18nScope scope, DdcAdminCapability capability, boolean acquireParentLocks) {
         requirePermission(capability);
+        return requireEnabledScope(scope, acquireParentLocks
+                && (capability == DdcAdminCapability.WRITE || capability == DdcAdminCapability.PUBLISH));
+    }
+
+    boolean availableForAdminBootstrap(DdcI18nScope scope) {
+        requirePermission(DdcAdminCapability.READ);
+        try {
+            requireEnabledScope(scope, false);
+            return true;
+        } catch (CommonException unavailable) {
+            // Keep the console available to administrators while its metadata is being repaired.
+            if (unavailable.getCode() == 56406 || unavailable.getCode() == 56042) return false;
+            throw unavailable;
+        }
+    }
+
+    private Long requireEnabledScope(DdcI18nScope scope, boolean acquireParentLocks) {
         validateScope(scope);
-        if (acquireParentLocks && (capability == DdcAdminCapability.WRITE || capability == DdcAdminCapability.PUBLISH)
-                && org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {
+        if (acquireParentLocks && org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {
             repository.lockScope(scope);
         }
-        scopeGate.assertEnabledFresh(scope.bizCode(), scope.appCode(), scope.env(), scope.namespaceCode());
-        var namespace = namespaces.findByBizCodeAndNamespaceCode(scope.bizCode(), scope.namespaceCode())
-                .orElseThrow(DdcI18nScopeValidator::missingScope);
+        var namespace = scopeGate.requireEnabledNamespaceFresh(scope.bizCode(), scope.appCode(), scope.env(), scope.namespaceCode());
         if (bindings.findAll(scope.bizCode(), scope.namespaceCode(), scope.env(), scope.appCode()).stream()
                 .noneMatch(binding -> Boolean.TRUE.equals(binding.getEnabled()))) throw missingScope();
         return namespace.getId();

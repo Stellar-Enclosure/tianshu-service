@@ -19,6 +19,7 @@ import top.egon.cola.component.tianshu.error.DdcErrorStatus;
 
 import java.util.Optional;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
@@ -201,6 +202,19 @@ class DdcScopeGateTest {
         MDC.remove("tenantId");
         assertThatThrownBy(() -> gate.assertEnabledFresh("pay-biz", "orders-app", "dev", "default"))
                 .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void freshNamespaceResultIsReadOnceAndADeletedNamespaceCannotReuseIt() {
+        enabledScope();
+        var namespace = DdcNamespaceBO.builder().id(7L).enabled(true).build();
+        when(namespaceRepository.findByBizCodeAndNamespaceCode("pay-biz", "default"))
+                .thenReturn(Optional.of(namespace), Optional.empty());
+
+        assertThat(gate.requireEnabledNamespaceFresh("pay-biz", "orders-app", "dev", "default")).isSameAs(namespace);
+        verify(namespaceRepository).findByBizCodeAndNamespaceCode("pay-biz", "default");
+        assertThatThrownBy(() -> gate.requireEnabledNamespaceFresh("pay-biz", "orders-app", "dev", "default"))
+                .isInstanceOfSatisfying(CommonException.class, this::assertThatThrownByStatus);
     }
 
     private void enabledScope() {

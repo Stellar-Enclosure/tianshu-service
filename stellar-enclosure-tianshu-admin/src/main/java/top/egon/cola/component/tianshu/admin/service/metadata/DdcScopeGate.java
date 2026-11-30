@@ -61,6 +61,11 @@ public class DdcScopeGate {
      * Write callers must hold the parent metadata locks in the same transaction.
      */
     public void assertEnabledFresh(String bizCode, String appCode, String env, String namespace) {
+        requireEnabledNamespaceFresh(bizCode, appCode, env, namespace);
+    }
+
+    /** Returns the namespace from the same uncached scope check. */
+    public DdcNamespaceBO requireEnabledNamespaceFresh(String bizCode, String appCode, String env, String namespace) {
         tenantId();
         requireEnabled("biz", bizRepository.findByBizCode(bizCode)
                 .map(DdcBizBO::getEnabled).orElse(null));
@@ -68,8 +73,9 @@ public class DdcScopeGate {
                 .map(DdcAppBO::getEnabled).orElse(null));
         requireEnabled("env", envRepository.findByEnvCode(env)
                 .map(DdcEnvBO::getEnabled).orElse(null));
-        requireEnabled("namespace", namespaceRepository.findByBizCodeAndNamespaceCode(bizCode, namespace)
-                .map(DdcNamespaceBO::getEnabled).orElse(null));
+        var activeNamespace = namespaceRepository.findByBizCodeAndNamespaceCode(bizCode, namespace);
+        requireEnabled("namespace", activeNamespace.map(DdcNamespaceBO::getEnabled).orElse(null));
+        return activeNamespace.orElseThrow();
     }
 
     public void assertPhysicalEnabled(String bizCode, String appCode, String env) {

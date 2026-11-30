@@ -32,6 +32,8 @@ public interface DdcI18nPageMapper extends EgonColaMapper<DdcI18nPagePO> {
     DdcI18nPagePO selectPageById(@Param("tenantId") Long tenantId, @Param("id") Long id);
     DdcI18nPagePO selectByPageCode(@Param("tenantId") Long tenantId, @Param("scope") DdcI18nScope scope,
             @Param("pageCode") String pageCode);
+    List<DdcI18nPagePO> selectPublishedTranslations(@Param("tenantId") Long tenantId, @Param("scope") DdcI18nScope scope,
+            @Param("pageCodes") List<String> pageCodes);
     List<DdcI18nPagePO> selectPage(@Param("tenantId") Long tenantId, @Param("scope") DdcI18nScope scope,
             @Param("offset") long offset, @Param("limit") int limit);
     long countPage(@Param("tenantId") Long tenantId, @Param("scope") DdcI18nScope scope);

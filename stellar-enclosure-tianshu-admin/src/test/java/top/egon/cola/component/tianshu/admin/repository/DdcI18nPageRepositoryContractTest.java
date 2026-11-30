@@ -8,7 +8,9 @@ import org.slf4j.MDC;
 import top.egon.cola.component.tianshu.admin.dao.DdcI18nPageMapper;
 import top.egon.cola.component.tianshu.admin.model.convertor.DdcI18nPageConverterImpl;
 import top.egon.cola.component.tianshu.admin.model.dto.DdcI18nScope;
+import top.egon.cola.component.tianshu.admin.model.po.DdcI18nPagePO;
 import top.egon.cola.component.tianshu.admin.repository.impl.DdcI18nPageRepositoryImpl;
+import java.util.List;
 import java.util.Map;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -46,6 +48,36 @@ class DdcI18nPageRepositoryContractTest {
         verify(mapper).selectPageById(102L, 9L);
         MDC.remove("tenantId");
         assertThatThrownBy(() -> repository.findById(9L)).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test void publishedTranslationBatchBindsAllScopeDimensionsAndSkipsDraftsAndSoftDeletes() throws Exception {
+        var configuration = parse();
+        String sql = configuration.getMappedStatement(MAPPER + "selectPublishedTranslations")
+                .getBoundSql(Map.of("tenantId", 101L, "scope", SCOPE, "pageCodes", List.of("orders", "common")))
+                .getSql().replaceAll("\\s+", " ").trim();
+        assertThat(sql).startsWith("SELECT p.page_code, p.published_translations FROM ddc_i18n_page p")
+                .contains("n.tenant_id = p.tenant_id", "n.deleted_at IS NULL", "p.tenant_id = ?", "p.deleted_at IS NULL",
+                        "p.biz_code = ?", "n.namespace_code = ?", "p.env_code = ?", "p.app_code = ?",
+                        "p.published_version IS NOT NULL", "p.published_translations IS NOT NULL",
+                        "p.page_code IN ( ? , ? )")
+                .doesNotContain("draft_translations", "_t0", "orders", "common");
+    }
+
+    @Test void translationBatchReadsOnlyTrustedTenantAndHandlesAnEmptyCatalog() {
+        var mapper = mock(DdcI18nPageMapper.class);
+        var repository = new DdcI18nPageRepositoryImpl(mapper, new DdcI18nPageConverterImpl(), null);
+        var codes = List.of("orders", "common");
+        assertThatThrownBy(() -> repository.findPublishedTranslations(SCOPE, codes)).isInstanceOf(IllegalStateException.class);
+        MDC.put("tenantId", "101");
+        assertThat(repository.findPublishedTranslations(SCOPE, List.of())).isEmpty();
+        verifyNoInteractions(mapper);
+
+        var result = new DdcI18nPagePO().setPageCode("orders").setPublishedTranslations("{\"en-US\":{\"title\":\"Orders\"}}");
+        when(mapper.selectPublishedTranslations(101L, SCOPE, codes)).thenReturn(List.of(result));
+        assertThat(repository.findPublishedTranslations(SCOPE, codes))
+                .containsExactlyEntriesOf(Map.of("orders", result.getPublishedTranslations()));
+        verify(mapper).selectPublishedTranslations(101L, SCOPE, codes);
+        verifyNoMoreInteractions(mapper);
     }
 
     private Configuration parse() throws Exception {

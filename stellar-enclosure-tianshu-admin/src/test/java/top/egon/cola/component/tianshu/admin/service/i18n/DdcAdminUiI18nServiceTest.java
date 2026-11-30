@@ -21,13 +21,14 @@ class DdcAdminUiI18nServiceTest {
 
     @Test void managementBundleUsesTheSameExplicitActivationPath() {
         var bundle = new DdcI18nBundleResult("tianshu.bizs", "en-US", "zh-CN", "version", Map.of("title", "Source"));
-        when(pages.bundle(properties.scope(), "501", "9", "tianshu.bizs", "en-US")).thenReturn(bundle);
+        when(pages.adminBundle(properties.scope(), "501", "9", "tianshu.bizs", "en-US")).thenReturn(bundle);
         assertThat(service.bundle("501", "9", "tianshu.bizs", "en-US")).isSameAs(bundle);
-        verify(scopes).requirePermission(DdcAdminCapability.READ); verifyNoInteractions(catalog, repository);
+        verifyNoInteractions(scopes, catalog, repository);
     }
 
     @Test void legacyInitializationNeverCreatesOrPublishesCodeDefaults() {
         assertThatThrownBy(service::initialize).isInstanceOfSatisfying(CommonException.class, error -> assertThat(error.getCode()).isEqualTo(56433));
+        verify(scopes).requirePermission(DdcAdminCapability.READ);
         verifyNoInteractions(pages, repository, catalog);
         assertThatThrownBy(() -> service.bundle("tianshu.bizs", "en-US")).isInstanceOf(CommonException.class);
     }
@@ -38,9 +39,33 @@ class DdcAdminUiI18nServiceTest {
         verify(pages, never()).create(any()); verify(pages, never()).publish(anyLong(), any());
     }
 
-    @Test void deniedManagementPermissionPreventsAnyBundleRead() {
-        doThrow(new CommonException(56407, "denied", "denied")).when(scopes).requirePermission(DdcAdminCapability.READ);
-        assertThatThrownBy(() -> service.bundle("501", "9", "tianshu.bizs", "en-US")).isInstanceOf(CommonException.class);
+    @Test void bootstrapLoadsDeclaredPublishedTranslationsTogetherInDeclarationOrder() {
+        var declared = List.of(
+                new DdcAdminUiI18nCatalog.Page("common", "Common", "zh-CN", Map.of()),
+                new DdcAdminUiI18nCatalog.Page("tianshu.bizs", "Businesses", "zh-CN", Map.of()));
+        var codes = List.of("common", "tianshu.bizs");
+        when(catalog.pages()).thenReturn(declared);
+        when(scopes.availableForAdminBootstrap(properties.scope())).thenReturn(true);
+        when(repository.findPublishedTranslations(properties.scope(), codes)).thenReturn(Map.of(
+                "tianshu.bizs", "{\"fr-FR\":{\"title\":\"Entreprises\"}}",
+                "common", "{\"ko-KR\":{\"title\":\"공통\"}}"));
+
+        assertThat(service.bootstrap().locales()).containsExactly("zh-CN", "en-US", "ko-KR", "fr-FR");
+        var inOrder = inOrder(scopes, repository);
+        inOrder.verify(scopes).availableForAdminBootstrap(properties.scope());
+        inOrder.verify(repository).findPublishedTranslations(properties.scope(), codes);
+        verifyNoMoreInteractions(scopes, repository);
+    }
+
+    @Test void brokenScopeShowsDefaultCatalogWithoutReadingPublishedData() {
+        when(catalog.pages()).thenReturn(List.of());
+        assertThat(service.bootstrap().locales()).containsExactly("zh-CN", "en-US");
+        verifyNoInteractions(repository, pages);
+    }
+
+    @Test void deniedBootstrapPermissionPreventsCatalogAndPublishedReads() {
+        when(scopes.availableForAdminBootstrap(properties.scope())).thenThrow(new CommonException(56407, "denied", "denied"));
+        assertThatThrownBy(service::bootstrap).isInstanceOf(CommonException.class);
         verifyNoInteractions(pages, repository, catalog);
     }
 }

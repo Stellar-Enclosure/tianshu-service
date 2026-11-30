@@ -7,8 +7,6 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import top.egon.cola.component.common.core.exception.CommonException;
 import top.egon.cola.component.tianshu.admin.config.DdcAdminUiI18nProperties;
-import top.egon.cola.component.tianshu.admin.model.bo.DdcI18nPageBO;
-import top.egon.cola.component.tianshu.admin.model.dto.DdcI18nScope;
 import top.egon.cola.component.tianshu.admin.model.vo.DdcAdminUiI18nBootstrap;
 import top.egon.cola.component.tianshu.admin.model.vo.DdcAdminUiI18nInitializeResult;
 import top.egon.cola.component.tianshu.admin.model.vo.DdcI18nBundleResult;
@@ -17,6 +15,7 @@ import top.egon.cola.component.tianshu.admin.security.management.DdcAdminCapabil
 
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 
 @Service("ddcAdminUiI18nService")
 @RequiredArgsConstructor
@@ -30,19 +29,20 @@ public class DdcAdminUiI18nService {
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public DdcAdminUiI18nBootstrap bootstrap() {
-        scopes.requirePermission(DdcAdminCapability.READ);
-        DdcI18nScope scope = properties.scope();
-        boolean available = scopeAvailable(scope);
+        var scope = properties.scope();
+        boolean available = scopes.availableForAdminBootstrap(scope);
+        var declaredPages = catalog.pages();
+        var published = available
+                ? repository.findPublishedTranslations(scope, declaredPages.stream().map(DdcAdminUiI18nCatalog.Page::pageCode).toList())
+                : Map.<String, String>of();
         LinkedHashSet<String> locales = new LinkedHashSet<>(List.of(DdcAdminUiI18nCatalog.DEFAULT_LOCALE, "en-US"));
-        for (var page : catalog.pages()) {
+        for (var page : declaredPages) {
             locales.addAll(page.translations().keySet());
-            if (available) {
-                DdcI18nPageBO published = published(scope, page.pageCode());
-                if (published != null) locales.addAll(validation.read(published.getPublishedTranslations()).keySet());
-            }
+            String translations = published.get(page.pageCode());
+            if (translations != null) locales.addAll(validation.read(translations).keySet());
         }
         return new DdcAdminUiI18nBootstrap(scope, DdcAdminUiI18nCatalog.DEFAULT_LOCALE, List.copyOf(locales),
-                catalog.pages().stream().map(page -> new DdcAdminUiI18nBootstrap.Page(page.pageCode(), page.name())).toList(),
+                declaredPages.stream().map(page -> new DdcAdminUiI18nBootstrap.Page(page.pageCode(), page.name())).toList(),
                 false);
     }
 
@@ -51,29 +51,12 @@ public class DdcAdminUiI18nService {
     }
 
     public DdcI18nBundleResult bundle(String catalogScopeId, String activationVersion, String pageCode, String locale) {
-        scopes.requirePermission(DdcAdminCapability.READ);
-        return pages.bundle(properties.scope(), catalogScopeId, activationVersion, pageCode, locale);
+        return pages.adminBundle(properties.scope(), catalogScopeId, activationVersion, pageCode, locale);
     }
 
     public DdcAdminUiI18nInitializeResult initialize() {
         scopes.requirePermission(DdcAdminCapability.READ);
         throw new CommonException(56433, "TIANSHU_I18N_MANIFEST_REQUIRED", "Console defaults must be imported and activated through the standard producer manifest");
-    }
-
-    private boolean scopeAvailable(DdcI18nScope scope) {
-        try {
-            scopes.require(scope, DdcAdminCapability.READ);
-            return true;
-        } catch (CommonException unavailable) {
-            // Missing/disabled metadata must not prevent administrators from entering the console to repair it.
-            if (unavailable.getCode() == 56406 || unavailable.getCode() == 56042) return false;
-            throw unavailable;
-        }
-    }
-
-    private DdcI18nPageBO published(DdcI18nScope scope, String pageCode) {
-        return repository.findByPageCode(scope, pageCode)
-                .filter(page -> page.getPublishedVersion() != null && page.getPublishedTranslations() != null).orElse(null);
     }
 
 }

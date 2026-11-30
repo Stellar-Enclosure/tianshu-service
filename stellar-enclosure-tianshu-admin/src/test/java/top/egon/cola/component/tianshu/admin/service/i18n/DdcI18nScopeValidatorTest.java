@@ -14,25 +14,26 @@ import top.egon.cola.component.tianshu.admin.model.bo.DdcNamespaceBO;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcNamespaceEnvAppBindingBO;
 import top.egon.cola.component.tianshu.admin.model.dto.DdcI18nScope;
 import top.egon.cola.component.tianshu.admin.repository.DdcI18nPageRepository;
-import top.egon.cola.component.tianshu.admin.repository.DdcNamespaceRepository;
 import top.egon.cola.component.tianshu.admin.repository.DdcNamespaceEnvAppBindingRepository;
 import top.egon.cola.component.tianshu.admin.security.management.DdcAdminCapability;
 import top.egon.cola.component.tianshu.admin.service.metadata.DdcScopeGate;
+import top.egon.cola.component.tianshu.error.DdcErrorStatus;
+import top.egon.cola.platform.tianquan.jianshen.starter.permission.PermissionExecutionGuard;
 import top.egon.cola.platform.tianquan.jianshen.starter.security.Rbac3UserDetails;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Optional;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class DdcI18nScopeValidatorTest {
     private static final DdcI18nScope SCOPE = new DdcI18nScope("retail", "main", "prod", "shop");
+    private static final String BUNDLE_API = "tianshu.api.i18nPage.bundle";
     private final DdcScopeGate gate = mock(DdcScopeGate.class);
     private final DdcI18nPageRepository pages = mock(DdcI18nPageRepository.class);
-    private final DdcNamespaceRepository namespaces = mock(DdcNamespaceRepository.class);
     private final DdcNamespaceEnvAppBindingRepository bindings = mock(DdcNamespaceEnvAppBindingRepository.class);
     private final org.springframework.transaction.support.TransactionTemplate transaction = new org.springframework.transaction.support.TransactionTemplate(new DdcMetadataTransactionTestFixture());
-    private final DdcI18nScopeValidator validator = new DdcI18nScopeValidator(gate, pages, namespaces, bindings, org.mockito.Mockito.mock(top.egon.cola.platform.tianquan.jianshen.starter.permission.PermissionExecutionGuard.class));
+    private final PermissionExecutionGuard execution = mock(PermissionExecutionGuard.class);
+    private final DdcI18nScopeValidator validator = new DdcI18nScopeValidator(gate, pages, bindings, execution);
 
     @BeforeEach void setup() {
         MDC.put("tenantId", "101");
@@ -42,8 +43,8 @@ class DdcI18nScopeValidatorTest {
         request.setAttribute(org.springframework.web.servlet.HandlerMapping.BEST_MATCHING_HANDLER_ATTRIBUTE,
                 new org.springframework.web.method.HandlerMethod(mock(controller), method));
         org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(new org.springframework.web.context.request.ServletRequestAttributes(request));
-        when(namespaces.findByBizCodeAndNamespaceCode("retail", "main"))
-                .thenReturn(Optional.of(DdcNamespaceBO.builder().id(7L).enabled(true).build()));
+        when(gate.requireEnabledNamespaceFresh("retail", "shop", "prod", "main"))
+                .thenReturn(DdcNamespaceBO.builder().id(7L).enabled(true).build());
         when(bindings.findAll("retail", "main", "prod", "shop"))
                 .thenReturn(List.of(DdcNamespaceEnvAppBindingBO.builder().enabled(true).build()));
     }
@@ -63,7 +64,7 @@ class DdcI18nScopeValidatorTest {
         authentication("SCOPE_TIANSHU_READ", "CAP_TIANSHU_READ");
         assertThat(validator.require(SCOPE, DdcAdminCapability.I18N_READ)).isEqualTo(7L);
         verifyNoInteractions(pages);
-        verify(gate).assertEnabledFresh("retail", "shop", "prod", "main");
+        verify(gate).requireEnabledNamespaceFresh("retail", "shop", "prod", "main");
         verify(gate, never()).assertEnabled(anyString(), anyString(), anyString(), anyString());
         verify(gate, never()).invalidate(anyString());
         authentication("SCOPE_TIANSHU_PUBLISH", "CAP_TIANSHU_PUBLISH");
@@ -78,10 +79,9 @@ class DdcI18nScopeValidatorTest {
 
         transaction.execute(status -> validator.require(SCOPE, capability));
 
-        var ordered = inOrder(pages, gate, namespaces, bindings);
+        var ordered = inOrder(pages, gate, bindings);
         ordered.verify(pages).lockScope(SCOPE);
-        ordered.verify(gate).assertEnabledFresh("retail", "shop", "prod", "main");
-        ordered.verify(namespaces).findByBizCodeAndNamespaceCode("retail", "main");
+        ordered.verify(gate).requireEnabledNamespaceFresh("retail", "shop", "prod", "main");
         ordered.verify(bindings).findAll("retail", "main", "prod", "shop");
         verify(gate, never()).assertEnabled(anyString(), anyString(), anyString(), anyString());
         verify(gate, never()).invalidate(anyString());
@@ -92,18 +92,18 @@ class DdcI18nScopeValidatorTest {
         Long namespace = transaction.execute(status -> validator.requireWithMetadataFence(SCOPE, DdcAdminCapability.PUBLISH));
         assertThat(namespace).isEqualTo(7L);
         verify(pages, never()).lockScope(any());
-        verify(gate).assertEnabledFresh("retail", "shop", "prod", "main");
+        verify(gate).requireEnabledNamespaceFresh("retail", "shop", "prod", "main");
     }
 
     @Test void freshScopeRejectionStopsPublicationScopeResolution() {
         authentication("SCOPE_TIANSHU_PUBLISH", "CAP_TIANSHU_PUBLISH");
-        doThrow(new CommonException(top.egon.cola.component.tianshu.error.DdcErrorStatus.SCOPE_DISABLED))
-                .when(gate).assertEnabledFresh("retail", "shop", "prod", "main");
+        when(gate.requireEnabledNamespaceFresh("retail", "shop", "prod", "main"))
+                .thenThrow(new CommonException(DdcErrorStatus.SCOPE_DISABLED));
 
         assertThatThrownBy(() -> transaction.execute(status -> validator.require(SCOPE, DdcAdminCapability.PUBLISH)))
                 .isInstanceOf(CommonException.class);
         verify(pages).lockScope(SCOPE);
-        verifyNoInteractions(namespaces, bindings);
+        verifyNoInteractions(bindings);
     }
 
     @Test void missingTenantBindingOrDisabledScopeCannotBeConsumed() {
@@ -118,7 +118,30 @@ class DdcI18nScopeValidatorTest {
         authentication("SCOPE_TIANSHU_WRITE", "CAP_TIANSHU_WRITE");
         assertThat(validator.require(SCOPE, DdcAdminCapability.WRITE)).isEqualTo(7L);
         verifyNoInteractions(pages);
-        verify(gate).assertEnabledFresh("retail", "shop", "prod", "main");
+        verify(gate).requireEnabledNamespaceFresh("retail", "shop", "prod", "main");
+    }
+
+    @Test void bootstrapUsesOneFreshPermissionReadAndKeepsFreshScopeChecks() {
+        authentication("SCOPE_TIANSHU_READ", "CAP_TIANSHU_READ");
+        assertThat(validator.availableForAdminBootstrap(SCOPE)).isTrue();
+        var checked = inOrder(execution, gate, bindings);
+        checked.verify(execution).require(BUNDLE_API);
+        checked.verify(gate).requireEnabledNamespaceFresh("retail", "shop", "prod", "main");
+        checked.verify(bindings).findAll("retail", "main", "prod", "shop");
+        verifyNoMoreInteractions(execution, gate, bindings);
+    }
+
+    @Test void bootstrapCanRepairBrokenScopeOnlyAfterAuthorizationSucceeds() {
+        when(gate.requireEnabledNamespaceFresh("retail", "shop", "prod", "main"))
+                .thenThrow(new CommonException(DdcErrorStatus.SCOPE_DISABLED));
+        authentication("SCOPE_TIANSHU_READ", "CAP_TIANSHU_READ");
+        assertThat(validator.availableForAdminBootstrap(SCOPE)).isFalse();
+        verifyNoInteractions(bindings);
+
+        authentication("SCOPE_TIANSHU_I18N_READ", "CAP_TIANSHU_I18N_READ");
+        assertThatThrownBy(() -> validator.availableForAdminBootstrap(SCOPE))
+                .isInstanceOfSatisfying(CommonException.class, error -> assertThat(error.getCode()).isEqualTo(56407));
+        verify(gate).requireEnabledNamespaceFresh("retail", "shop", "prod", "main");
     }
 
     private void authentication(String... authorities) {

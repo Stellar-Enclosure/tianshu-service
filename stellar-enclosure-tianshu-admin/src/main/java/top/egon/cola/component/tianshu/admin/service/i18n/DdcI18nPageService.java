@@ -211,7 +211,18 @@ public class DdcI18nPageService {
     }
 
     public DdcI18nBundleResult bundle(DdcI18nScope scope, String catalogScopeId, String activationVersion, String pageCode, String locale) {
-        scopes.require(scope, DdcAdminCapability.I18N_READ); validation.key(pageCode); validation.locale(locale);
+        return bundle(scope, catalogScopeId, activationVersion, pageCode, locale, DdcAdminCapability.I18N_READ);
+    }
+
+    DdcI18nBundleResult adminBundle(DdcI18nScope scope, String catalogScopeId, String activationVersion, String pageCode, String locale) {
+        return bundle(scope, catalogScopeId, activationVersion, pageCode, locale, DdcAdminCapability.READ);
+    }
+
+    private DdcI18nBundleResult bundle(DdcI18nScope scope, String catalogScopeId, String activationVersion,
+            String pageCode, String locale, DdcAdminCapability preflightCapability) {
+        scopes.require(scope, preflightCapability);
+        validation.key(pageCode);
+        validation.locale(locale);
         var selection = activations.resolve(target(scope, catalogScopeId), activationVersion);
         return Objects.requireNonNull(readTransaction.execute(status -> {
             scopes.require(scope, DdcAdminCapability.I18N_READ);
