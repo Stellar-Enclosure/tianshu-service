@@ -1,18 +1,46 @@
 package top.egon.cola.component.tianshu.admin.integration;
 
+import com.baomidou.mybatisplus.extension.plugins.inner.TenantLineInnerInterceptor;
 import org.apache.ibatis.builder.xml.XMLMapperBuilder;
 import org.apache.ibatis.session.Configuration;
 import org.junit.jupiter.api.Test;
+import org.slf4j.MDC;
+import top.egon.cola.component.common.mybatis.autoconfigure.EgonColaMybatisPlusProperties;
+import top.egon.cola.component.common.mybatis.business.EgonColaTenantIdTenantLineHandler;
+
 import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import static org.assertj.core.api.Assertions.*;
 import static top.egon.cola.component.tianshu.admin.integration.DdcPermissionMetadataPostgresFixture.*;
 
-/** Executes the real history-selection SQL against an explicitly enabled existing PostgreSQL target. */
+/** Executes the tenant-scoped activation and history-selection SQL on an explicit PostgreSQL target. */
 class DdcI18nDraftPublishIT {
+    @Test void activationConflictCheckUsesTheRewrittenTenantPredicates() throws Exception {
+        try (Connection connection = open()) {
+            try {
+                var scope = scope(connection, id());
+                long source = source(connection, scope);
+                long projection = descriptor(connection, scope, source);
+                message(connection, scope, source, SOURCE, "title", "d".repeat(64));
+                assertThat(conflicts(connection, scope, projection)).isZero();
+
+                insert(connection, "ddc_i18n_source_message_t0", id(), scope.tenant(), values(
+                        "catalog_scope_id", scope.id(), "source_id", source, "producer_id", "metadata-it",
+                        "source_version", SOURCE, "page_code", "Orders", "message_key", "other",
+                        "default_locale", "zh-CN", "source_hash", "e".repeat(64),
+                        "defaults_json", "{\"zh-CN\":\"来源\"}", "placeholders_json", "[]"));
+                assertThat(conflicts(connection, scope, projection)).isEqualTo(1);
+                assertThat(conflicts(connection, scope(connection, id()), projection)).isZero();
+            } finally { connection.rollback(); }
+        }
+    }
+
     @Test void newerActivationRemovingAKeyDoesNotRemoveAnOlderRunningVersionsHumanTranslation() throws Exception {
         try (Connection connection = open()) {
             try {
@@ -80,9 +108,13 @@ class DdcI18nDraftPublishIT {
                         "fr-FR", Map.of("other", "not returned"),
                         "zh-CN", Map.of(key, "订单\n主标题")));
                 String hashes = json.writeValueAsString(Map.of(key, "d".repeat(64)));
-                publish(connection, scope, page, snapshot(connection, scope, page, 1, 0, 1, translations, hashes));
+                assertThat(execute(connection, "UPDATE ddc_i18n_page_t0 SET draft_translations=?,draft_source_hashes=?,version=version+1 WHERE id=? AND version=0",
+                        translations, hashes, page)).isEqualTo(1);
+                publish(connection, scope, page, snapshot(connection, scope, page, 1, 1, 1, translations, hashes));
                 var results = entries(connection, scope, projection);
                 assertThat(results).hasSize(2);
+                assertThat(entries(connection, scope(connection, scope.tenant()), projection)).isEmpty();
+                assertThat(entries(connection, scope(connection, id()), projection)).isEmpty();
                 for (String row : results) {
                     assertThat(json.readValue(row.split("\\|", 3)[2], Map.class))
                             .containsExactlyInAnyOrderEntriesOf(Map.of("en-US", "Order [primary]", "zh-CN", "订单\n主标题"));
@@ -126,24 +158,54 @@ class DdcI18nDraftPublishIT {
     }
 
     private List<String> entries(Connection connection, ScopeBO scope, long projectionId) throws Exception {
-        String resource = "mybatis/mapper/tianshu/DdcI18nPublishedOverrideMapper.xml";
+        return query(connection, scope, "DdcI18nPublishedOverrideMapper", "findApplicableEntries",
+                Map.of("projectionId", projectionId, "pageCode", "orders", "offset", 0L, "limit", 64), rows -> {
+                    List<String> entries = new ArrayList<>();
+                    while (rows.next()) if (rows.getObject("publication_revision") != null) {
+                        entries.add(rows.getString("message_key") + "|" + rows.getString("selection_kind") + "|" + rows.getString("translations_json"));
+                    }
+                    return entries;
+                });
+    }
+
+    private long conflicts(Connection connection, ScopeBO scope, long projectionId) throws Exception {
+        return query(connection, scope, "DdcCatalogActivationProducerMapper", "countSelectionConflicts",
+                Map.of("projectionId", projectionId), rows -> {
+                    assertThat(rows.next()).isTrue();
+                    return rows.getLong(1);
+                });
+    }
+
+    private <T> T query(Connection connection, ScopeBO scope, String mapper, String method,
+            Map<String, Object> arguments, ResultReader<T> read) throws Exception {
+        String resource = "mybatis/mapper/tianshu/" + mapper + ".xml";
         var configuration = new Configuration();
         try (var stream = getClass().getClassLoader().getResourceAsStream(resource)) {
             new XMLMapperBuilder(stream, configuration, resource, configuration.getSqlFragments()).parse();
         }
-        var parameters = Map.<String, Object>of("tenantId", scope.tenant(), "catalogScopeId", scope.id(), "projectionId", projectionId, "pageCode", "orders", "offset", 0L, "limit", 64);
-        var bound = configuration.getMappedStatement("top.egon.cola.component.tianshu.admin.dao.DdcI18nPublishedOverrideMapper.findApplicableEntries").getBoundSql(parameters);
-        // The fixture targets the migrated physical tables; application routing is tested separately.
-        String sql = bound.getSql().replaceAll("\\b(ddc_[a-z_]+)\\b", "$1_t0");
+        Map<String, Object> parameters = new HashMap<>(arguments);
+        parameters.put("tenantId", scope.tenant());
+        parameters.put("catalogScopeId", scope.id());
+        var bound = configuration.getMappedStatement("top.egon.cola.component.tianshu.admin.dao." + mapper + "." + method)
+                .getBoundSql(parameters);
+        var tenantLine = new TenantLineInnerInterceptor(new EgonColaTenantIdTenantLineHandler(new EgonColaMybatisPlusProperties()));
+        String sql;
+        try (var ignored = MDC.putCloseable("tenantId", Long.toString(scope.tenant()))) {
+            // Apply the production tenant rewrite before targeting the fixture's migrated physical tables.
+            sql = tenantLine.parserSingle(bound.getSql(), null).replaceAll("\\b(ddc_[a-z0-9_]+)\\b", "$1_t0");
+        }
         try (var query = connection.prepareStatement(sql)) {
             for (int index = 0; index < bound.getParameterMappings().size(); index++) {
                 query.setObject(index + 1, parameters.get(bound.getParameterMappings().get(index).getProperty()));
             }
-            List<String> entries = new ArrayList<>();
             try (var rows = query.executeQuery()) {
-                while (rows.next()) if (rows.getObject("publication_revision") != null) entries.add(rows.getString("message_key") + "|" + rows.getString("selection_kind") + "|" + rows.getString("translations_json"));
+                return read.read(rows);
             }
-            return entries;
         }
+    }
+
+    @FunctionalInterface
+    private interface ResultReader<T> {
+        T read(ResultSet rows) throws SQLException;
     }
 }

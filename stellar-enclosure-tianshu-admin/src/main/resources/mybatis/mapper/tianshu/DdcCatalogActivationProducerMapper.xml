@@ -24,12 +24,13 @@
         WHERE tenant_id=#{tenantId} AND catalog_scope_id=#{catalogScopeId} AND activation_projection_id=#{projectionId} AND deleted_at IS NULL
         ORDER BY producer_id
     </select>
+    <!-- TenantLine adds tenant_id predicates to references to these CTEs. -->
     <select id="countSelectionConflicts" resultType="long" timeout="2">
         WITH selected AS (
-            SELECT source_id FROM ddc_catalog_activation_producer
+            SELECT tenant_id, source_id FROM ddc_catalog_activation_producer
             WHERE tenant_id=#{tenantId} AND catalog_scope_id=#{catalogScopeId} AND activation_projection_id=#{projectionId} AND deleted_at IS NULL
         ), selected_messages AS (
-            SELECT m.page_code, m.message_key, m.default_locale FROM ddc_i18n_source_message m
+            SELECT m.tenant_id, m.page_code, m.message_key, m.default_locale FROM ddc_i18n_source_message m
             JOIN selected s ON s.source_id=m.source_id
             WHERE m.tenant_id=#{tenantId} AND m.catalog_scope_id=#{catalogScopeId} AND m.deleted_at IS NULL
         )

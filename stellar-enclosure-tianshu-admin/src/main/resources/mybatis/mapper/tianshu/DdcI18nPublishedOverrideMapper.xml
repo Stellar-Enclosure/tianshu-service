@@ -36,16 +36,17 @@
         <result property="translationsJson" column="translations_json"/>
         <result property="selectionKind" column="selection_kind"/>
     </resultMap>
+    <!-- TenantLine adds tenant_id predicates to references to these CTEs. -->
     <select id="findApplicableEntries" resultMap="Entry" timeout="2">
         WITH selected AS (
-            SELECT m.page_code, m.message_key, m.source_hash FROM ddc_i18n_source_message m
+            SELECT m.tenant_id, m.page_code, m.message_key, m.source_hash FROM ddc_i18n_source_message m
             JOIN ddc_catalog_activation_producer a ON a.tenant_id=m.tenant_id AND a.catalog_scope_id=m.catalog_scope_id AND a.source_id=m.source_id
             WHERE m.tenant_id=#{tenantId} AND m.catalog_scope_id=#{catalogScopeId} AND a.activation_projection_id=#{projectionId}
               AND m.deleted_at IS NULL AND a.deleted_at IS NULL
               AND (m.page_code=#{pageCode} OR m.page_code='common')
             ORDER BY m.page_code, m.message_key LIMIT #{limit} OFFSET #{offset}
         ), winners AS (
-            SELECT m.page_code, m.message_key, h.reviewed_source_hashes_json::jsonb -&gt;&gt; m.message_key AS source_hash,
+            SELECT m.tenant_id, m.page_code, m.message_key, h.reviewed_source_hashes_json::jsonb -&gt;&gt; m.message_key AS source_hash,
                    h.publication_revision, h.translations_json, 'CURRENT' AS selection_kind
             FROM selected m
             JOIN ddc_i18n_published_override h ON h.tenant_id=#{tenantId} AND h.catalog_scope_id=#{catalogScopeId}
@@ -60,7 +61,7 @@
                   AND jsonb_exists(previous.reviewed_source_hashes_json::jsonb, m.message_key)
             )
             UNION ALL
-            SELECT m.page_code, m.message_key, h.reviewed_source_hashes_json::jsonb -&gt;&gt; m.message_key AS source_hash,
+            SELECT m.tenant_id, m.page_code, m.message_key, h.reviewed_source_hashes_json::jsonb -&gt;&gt; m.message_key AS source_hash,
                    h.publication_revision, h.translations_json, 'MATCHING' AS selection_kind
             FROM selected m
             JOIN ddc_i18n_published_override h ON h.tenant_id=#{tenantId} AND h.catalog_scope_id=#{catalogScopeId}
