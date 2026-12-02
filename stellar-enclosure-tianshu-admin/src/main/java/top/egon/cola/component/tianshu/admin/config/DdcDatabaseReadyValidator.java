@@ -273,7 +273,8 @@ public class DdcDatabaseReadyValidator implements SmartInitializingSingleton {
                 validateBootstrapReceipt(connection);
             }
             if (manifest.scripts().stream().anyMatch(script -> DdcTenantIngressPersistenceGuard.SCHEMA_VERSION.equals(script.version()))) {
-                validateTenantIngressTables(metadata, connection);
+                validateTenantIngressTables(metadata, connection, manifest.scripts().stream()
+                        .anyMatch(script -> "20261202_003".equals(script.version())));
             }
             if (DdcTenantIngressManagementPersistenceGuard.includes(manifest)) {
                 DdcTenantIngressManagementPersistenceGuard.validateSchema(metadata, connection);
@@ -284,7 +285,8 @@ public class DdcDatabaseReadyValidator implements SmartInitializingSingleton {
         }
     }
 
-    private static void validateTenantIngressTables(DatabaseMetaData metadata, Connection connection) throws SQLException {
+    private static void validateTenantIngressTables(DatabaseMetaData metadata, Connection connection,
+            boolean routePublication) throws SQLException {
         Set<String> common = Set.of("id", "tenant_id", "create_user_id", "create_time", "update_user_id",
                 "update_time", "deleted_at", "version", "fence");
         Map<String, Set<String>> required = Map.of(
@@ -294,21 +296,47 @@ public class DdcDatabaseReadyValidator implements SmartInitializingSingleton {
             String physicalTable = logicalTable + "_t0";
             Set<String> expected = new LinkedHashSet<>(common);
             expected.addAll(required.get(logicalTable));
+            boolean snapshotLifecycle = routePublication && "ddc_tenant_ingress_snapshot".equals(logicalTable);
+            Set<String> lifecycleColumns = snapshotLifecycle ? Set.of("drain_observed_at", "retired_at") : Set.of();
+            expected.addAll(lifecycleColumns);
             Set<String> actual = new LinkedHashSet<>();
             try (ResultSet rows = metadata.getColumns(null, "public", physicalTable, null)) {
-                while (rows.next()) actual.add(rows.getString("COLUMN_NAME"));
+                while (rows.next()) {
+                    String column = rows.getString("COLUMN_NAME");
+                    if (lifecycleColumns.contains(column) && (!"timestamptz".equals(rows.getString("TYPE_NAME"))
+                            || rows.getInt("NULLABLE") != DatabaseMetaData.columnNullable)) {
+                        throw new IllegalStateException("TIANSHU_TENANT_INGRESS_LIFECYCLE_SCHEMA_MISMATCH: " + column);
+                    }
+                    actual.add(column);
+                }
             }
             if (!actual.equals(expected)) {
                 throw new IllegalStateException("TIANSHU_TENANT_INGRESS_SCHEMA_MISMATCH: " + physicalTable);
             }
             try (PreparedStatement statement = connection.prepareStatement("""
                     SELECT 1 FROM pg_trigger WHERE tgrelid = to_regclass(?) AND tgname = ?
-                      AND tgenabled IN ('O', 'A') AND NOT tgisinternal
+                      AND tgenabled IN ('O', 'A') AND NOT tgisinternal AND (NOT ? OR tgtype = 31)
                     """)) {
                 statement.setString(1, "public." + physicalTable);
                 statement.setString(2, logicalTable + "_immutable");
+                statement.setBoolean(3, snapshotLifecycle);
                 try (ResultSet rows = statement.executeQuery()) {
                     if (!rows.next()) throw new IllegalStateException("TIANSHU_TENANT_INGRESS_GUARD_MISSING: " + physicalTable);
+                }
+            }
+        }
+        if (routePublication) {
+            try (PreparedStatement statement = connection.prepareStatement("""
+                    SELECT COUNT(*) FROM pg_constraint WHERE convalidated AND (
+                        (conrelid = 'public.ddc_tenant_ingress_snapshot_t0'::regclass
+                            AND conname = 'ck_ingress_snapshot_route_drain')
+                     OR (conrelid = 'public.ddc_tenant_ingress_desired_t0'::regclass
+                            AND conname = 'ck_ingress_desired_route_state'))
+                    """)) {
+                try (ResultSet rows = statement.executeQuery()) {
+                    if (!rows.next() || rows.getInt(1) != 2) {
+                        throw new IllegalStateException("TIANSHU_TENANT_INGRESS_LIFECYCLE_CONSTRAINTS_MISSING");
+                    }
                 }
             }
         }

@@ -26,6 +26,25 @@
         <id property="id" column="id"/>
     </resultMap>
 
+    <resultMap id="PublicationSnapshot" type="top.egon.cola.component.tianshu.admin.model.bo.DdcTenantIngressLeaseRowBO$PublicationSnapshotBO">
+        <constructor>
+            <arg column="id" javaType="_long"/>
+            <arg column="binding_id" javaType="_long"/>
+            <arg column="identity_tenant_id" javaType="_long"/>
+            <arg column="host" javaType="string"/>
+            <arg column="revision" javaType="_long"/>
+            <arg column="fence" javaType="_long"/>
+            <arg column="current_fence" javaType="_long"/>
+            <arg column="binding_revoked" javaType="_boolean"/>
+            <arg column="digest" javaType="string"/>
+            <arg column="material" javaType="string"/>
+            <arg column="state" javaType="string"/>
+            <arg column="version" javaType="_long"/>
+            <arg column="drain_observed_at" javaType="java.time.Instant"/>
+            <arg column="retired_at" javaType="java.time.Instant"/>
+        </constructor>
+    </resultMap>
+
     <sql id="AuditColumns">id, tenant_id, create_user_id, create_time, update_user_id, update_time, deleted_at, version</sql>
     <sql id="InsertAuditValues">
         #{row.id}, #{row.tenantId}, #{row.createUserId}, #{row.createTime}, #{row.updateUserId}, #{row.updateTime}, NULL, 0
@@ -92,6 +111,15 @@
         WHERE d.tenant_id = #{tenantId} AND c.tenant_id = #{tenantId} AND d.change_id = #{changeId}
           AND d.deleted_at IS NULL AND c.deleted_at IS NULL AND c.deleted = false
           AND c.published_version = d.revision AND d.state IN ('PUBLISHING', 'FAILED')
+        FOR UPDATE OF c
+    </select>
+    <select id="lockRouteAcceptedHead" resultMap="AcceptedHead" useCache="false" flushCache="true">
+        SELECT d.id, d.config_item_id, d.revision, d.attempt, d.version
+        FROM ddc_tenant_ingress_desired d
+        JOIN ddc_config_item c ON c.tenant_id = d.tenant_id AND c.id = d.config_item_id
+        WHERE d.tenant_id = #{tenantId} AND c.tenant_id = #{tenantId} AND d.change_id = #{changeId}
+          AND d.deleted_at IS NULL AND c.deleted_at IS NULL AND c.deleted = false
+          AND c.published_version = d.revision AND d.state IN ('PUBLISHING', 'FAILED', 'SUCCESS')
         FOR UPDATE OF c
     </select>
     <insert id="insertDesired">
@@ -168,10 +196,10 @@
         SELECT count(*) FROM ddc_tenant_ingress_snapshot s
         JOIN ddc_tenant_ingress_binding b ON b.tenant_id = s.tenant_id AND b.id = s.binding_id
         WHERE s.tenant_id = #{tenantId} AND b.tenant_id = #{tenantId}
-          AND s.deleted_at IS NULL AND b.deleted_at IS NULL AND b.environment = #{environment}
+          AND s.deleted_at IS NULL AND s.retired_at IS NULL AND b.deleted_at IS NULL AND b.environment = #{environment}
     </select>
     <select id="selectSnapshot" resultMap="SnapshotRow" useCache="false">
-        SELECT <include refid="AuditColumns"/>, binding_id, revision, fence, digest, material, state
+        SELECT <include refid="AuditColumns"/>, binding_id, revision, fence, digest, material, state, drain_observed_at, retired_at
         FROM ddc_tenant_ingress_snapshot
         WHERE tenant_id = #{tenantId} AND binding_id = #{bindingId} AND revision = #{revision} AND deleted_at IS NULL
     </select>
@@ -183,6 +211,42 @@
             #{row.material}, 'PREPARED'
         )
     </insert>
+
+    <select id="selectPublicationSnapshots" resultMap="PublicationSnapshot" timeout="3" useCache="false">
+        SELECT s.id, s.binding_id, b.identity_tenant_id, b.host, s.revision, s.fence,
+               b.fence AS current_fence, b.revoked AS binding_revoked, s.digest,
+               CASE WHEN s.revision = #{revision} THEN s.material ELSE NULL END AS material,
+               s.state, s.version, s.drain_observed_at, s.retired_at
+        FROM ddc_tenant_ingress_snapshot s
+        JOIN ddc_tenant_ingress_binding b ON b.tenant_id = s.tenant_id AND b.id = s.binding_id
+        WHERE s.tenant_id = #{tenantId} AND b.tenant_id = #{tenantId}
+          AND s.deleted_at IS NULL AND s.retired_at IS NULL AND b.deleted_at IS NULL
+          AND b.environment = #{environment} AND s.revision &lt;= #{revision}
+        ORDER BY b.host, s.revision
+        LIMIT 1001
+    </select>
+    <sql id="PublicationSnapshotFence">
+        tenant_id = #{context.tenantId} AND id = #{snapshot.id} AND binding_id = #{snapshot.bindingId}
+        AND revision = #{snapshot.revision} AND fence = #{snapshot.fence} AND digest = #{snapshot.digest}
+        AND version = #{snapshot.version} AND deleted_at IS NULL AND retired_at IS NULL
+    </sql>
+    <update id="promotePublicationSnapshot">
+        UPDATE ddc_tenant_ingress_snapshot SET state = 'SERVING', <include refid="AdvanceAudit"/>
+        WHERE <include refid="PublicationSnapshotFence"/> AND state = 'PREPARED'
+    </update>
+    <update id="stopSnapshotRenewal">
+        UPDATE ddc_tenant_ingress_snapshot SET state = 'REVOKED', <include refid="AdvanceAudit"/>
+        WHERE <include refid="PublicationSnapshotFence"/> AND state IN ('PREPARED', 'SERVING')
+    </update>
+    <update id="observeSnapshotDrain">
+        UPDATE ddc_tenant_ingress_snapshot SET drain_observed_at = statement_timestamp(), <include refid="AdvanceAudit"/>
+        WHERE <include refid="PublicationSnapshotFence"/> AND state = 'REVOKED' AND drain_observed_at IS NULL
+    </update>
+    <update id="retirePublicationSnapshot">
+        UPDATE ddc_tenant_ingress_snapshot SET retired_at = statement_timestamp(), <include refid="AdvanceAudit"/>
+        WHERE <include refid="PublicationSnapshotFence"/> AND state = 'REVOKED'
+          AND drain_observed_at IS NOT NULL AND drain_observed_at + INTERVAL '18 seconds' &lt;= statement_timestamp()
+    </update>
 
     <sql id="TaskFence">
         tenant_id = #{context.tenantId} AND id = #{task.id} AND config_id = #{task.configItemId}
@@ -201,10 +265,22 @@
           AND ((status = 'PUBLISHING' AND #{state} IN ('PUBLISHING', 'FAILED', 'SUPERSEDED'))
             OR (status = 'FAILED' AND #{state} IN ('FAILED', 'SUPERSEDED')))
     </update>
+    <update id="finishRouteTask">
+        UPDATE ddc_publish_task
+        SET platform_evidence = CAST(#{evidence,jdbcType=OTHER,typeHandler=top.egon.cola.component.tianshu.admin.dao.typehandler.DdcJsonbTypeHandler} AS jsonb),
+            status = #{state}, failure_stage = CASE WHEN #{state} = 'FAILED' THEN 'ROUTE_GATE' ELSE NULL END,
+            error_message = NULL, completed_at = #{changedAt}, updated_at = #{changedAt},
+            ack_count = #{passed}, failed_count = #{failed}, ignored_count = 0,
+            <include refid="AdvanceAudit"/>
+        WHERE <include refid="TaskFence"/>
+          AND ((status = 'PUBLISHING' AND #{state} IN ('SUCCESS', 'FAILED'))
+            OR (status = 'SUCCESS' AND #{state} = 'FAILED'))
+    </update>
     <update id="retryTask">
         UPDATE ddc_publish_task
         SET platform_evidence = CAST('{"schemaVersion":1,"kind":"TENANT_INGRESS","targets":[],"phase":"PROVISIONING"}' AS jsonb),
             status = 'PUBLISHING', attempt_count = attempt_count + 1, failure_stage = NULL, error_message = NULL,
+            ack_count = 0, failed_count = 0, ignored_count = 0, timeout_count = 0,
             dispatched_at = NULL, completed_at = NULL, updated_at = #{changedAt}, <include refid="AdvanceAudit"/>
         WHERE <include refid="TaskFence"/> AND status = 'FAILED'
     </update>

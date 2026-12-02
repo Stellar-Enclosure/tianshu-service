@@ -47,6 +47,7 @@ import top.egon.cola.component.tianshu.admin.config.DdcTenantIngressProperties;
 import top.egon.cola.component.tianshu.admin.config.DdcTenantIngressProvisioningProperties;
 import top.egon.cola.component.tianshu.admin.config.DdcTenantIngressProvisioningProperties.EndpointBO;
 import top.egon.cola.component.tianshu.admin.config.DdcTenantIngressProvisioningProperties.WorkbenchBO;
+import top.egon.cola.component.tianshu.admin.config.DdcTenantIngressRoutePublicationConfiguration;
 import top.egon.cola.component.tianshu.admin.config.DdcTenantIngressSchemaConfiguration;
 import top.egon.cola.component.tianshu.admin.dao.DdcConfigItemMapper;
 import top.egon.cola.component.tianshu.admin.migration.DdcPersistenceMigrationCli;
@@ -60,6 +61,7 @@ import top.egon.cola.component.tianshu.admin.model.convertor.DdcTenantIngressInt
 import top.egon.cola.component.tianshu.admin.model.convertor.DdcTenantIngressStepConverterImpl;
 import top.egon.cola.component.tianshu.admin.model.dto.DdcConfigRollbackRequest;
 import top.egon.cola.component.tianshu.admin.model.dto.DdcPublishRequest;
+import top.egon.cola.component.tianshu.admin.model.dto.DdcTenantIngressRoutePublicationDTO.*;
 import top.egon.cola.component.tianshu.admin.model.event.DdcTenantIngressChangedEvent;
 import top.egon.cola.component.tianshu.admin.outbox.DdcOperationLogOutboxAdapter;
 import top.egon.cola.component.tianshu.admin.permission.DdcPermissionCodes;
@@ -82,12 +84,15 @@ import top.egon.cola.component.tianshu.admin.service.config.DdcConfigService;
 import top.egon.cola.component.tianshu.admin.service.config.DdcTenantIngressLeaseService;
 import top.egon.cola.component.tianshu.admin.service.ingress.DdcTenantIngressAcceptedMaterialReader;
 import top.egon.cola.component.tianshu.admin.service.ingress.DdcTenantIngressDocumentValidator;
+import top.egon.cola.component.tianshu.admin.service.ingress.DdcTenantIngressGateEvidenceValidator;
 import top.egon.cola.component.tianshu.admin.service.ingress.DdcTenantIngressMaterialFactory;
 import top.egon.cola.component.tianshu.admin.service.ingress.DdcTenantIngressOwnerReceiptCodec;
 import top.egon.cola.component.tianshu.admin.service.ingress.DdcTenantIngressProvisionCommandFactory;
 import top.egon.cola.component.tianshu.admin.service.ingress.DdcTenantIngressProvisioningClient;
 import top.egon.cola.component.tianshu.admin.service.ingress.DdcTenantIngressProvisioningService;
 import top.egon.cola.component.tianshu.admin.service.ingress.DdcTenantIngressPublicationService;
+import top.egon.cola.component.tianshu.admin.service.ingress.DdcTenantIngressRoutePublicationService;
+import top.egon.cola.component.tianshu.admin.service.ingress.DdcTenantIngressRoutePublicationTest;
 import top.egon.cola.component.tianshu.admin.service.notification.DdcTenantIngressDeliveryHandler;
 import top.egon.cola.component.tianshu.admin.service.publish.DdcConfigManifestFactory;
 import top.egon.cola.component.tianshu.admin.service.publish.PublishFailureRecorder;
@@ -450,6 +455,177 @@ class DdcTenantIngressWorkflowPersistenceIT {
         });
     }
 
+    @Test
+    void currentTwoTenantGateIsAtomicAndARepairUsesTheSameRevisionAndPermanentIdentities() throws Exception {
+        withWorkflow(flow -> {
+            assertThat(flow.routeHead().targets()).isEmpty();
+            flow.publish("801", 1, tenant("alpha", true), tenant("bravo", true));
+            flow.deliver("801", 1, "alpha");
+            flow.deliver("801", 1, "bravo");
+            var head = flow.routeHead();
+            assertThat(head.targets()).hasSize(2);
+            assertThat(head.targets()).allSatisfy(target -> assertThat(target.snapshot().state()).isEqualTo("PREPARED"));
+            var report = fullReport(head, ActionEnum.FINALIZE);
+            var before = flow.rows();
+            var incomplete = new ReportCommand(UUID.randomUUID().toString(), report.changeId(), report.revision(),
+                    report.attempt(), report.observedAt(), report.action(), List.of(report.targets().getFirst()), null);
+            assertThatThrownBy(() -> flow.report(incomplete)).isInstanceOfSatisfying(DdcTenantIngressException.class,
+                    failure -> assertThat(failure.code()).isEqualTo("TENANT_INGRESS_ROUTE_REPORT_STALE"));
+            assertThat(flow.rows()).isEqualTo(before);
+            long bravoBinding = flow.number("SELECT id FROM public.ddc_tenant_ingress_binding_t0 WHERE host=?", "bravo." + SUFFIX);
+            flow.db.execute("ALTER TABLE public.ddc_tenant_ingress_snapshot_t0 ADD CONSTRAINT reject_second_promotion "
+                    + "CHECK (state <> 'SERVING' OR binding_id <> " + bravoBinding + ") NOT VALID");
+            try {
+                assertThatThrownBy(() -> flow.report(report)).isInstanceOf(DdcTenantIngressException.class);
+                assertThat(flow.rows()).isEqualTo(before);
+            } finally {
+                flow.db.execute("ALTER TABLE public.ddc_tenant_ingress_snapshot_t0 DROP CONSTRAINT reject_second_promotion");
+            }
+            assertThat(flow.report(report).state()).isEqualTo("SUCCESS");
+            assertThat(flow.desired("801")).isEqualTo("SUCCESS");
+            assertThat(flow.taskState("801")).isEqualTo("SUCCESS");
+            assertThat(flow.report(report).state()).isEqualTo("SUCCESS");
+            assertThat(flow.routeHead().targets()).allSatisfy(target -> assertThat(target.snapshot().state()).isEqualTo("SERVING"));
+            assertThat(flow.number("SELECT count(*) FROM public.ddc_tenant_ingress_step_t0 WHERE step='ROUTE_GATE_1'")).isEqualTo(2);
+            var identity = flow.identity("alpha");
+            var ownerCalls = flow.owner.executed();
+            Instant now = Instant.now();
+            var first = head.targets().getFirst();
+            var other = head.targets().getLast();
+            var drift = new ReportCommand(UUID.randomUUID().toString(), head.changeId(), head.revision(), head.attempt(),
+                    now, ActionEnum.OBSERVE, List.of(new TargetReportDTO(first.code(), first.host(), first.fence(),
+                    first.snapshot().digest(), OutcomeEnum.FAILED, "TENANT_INGRESS_ROUTE_DRIFT", List.of(), List.of(), List.of()),
+                    passing(other, head.revision(), now)), null);
+            var reusedReportId = new ReportCommand(report.reportId(), drift.changeId(), drift.revision(), drift.attempt(),
+                    drift.observedAt(), drift.action(), drift.targets(), null);
+            assertThatThrownBy(() -> flow.report(reusedReportId)).isInstanceOfSatisfying(DdcTenantIngressException.class,
+                    failure -> assertThat(failure.code()).isEqualTo("TENANT_INGRESS_ROUTE_REPORT_STALE"));
+            assertThat(flow.report(drift).state()).isEqualTo("FAILED");
+            assertThat(flow.report(report).state()).isEqualTo("SUCCESS");
+            assertThat(flow.taskState("801")).isEqualTo("FAILED");
+            assertThat(flow.snapshotState(first.code(), 2)).isEqualTo("SERVING");
+            flow.asOperator(PERMISSIONS, () -> flow.publication().retry("801", USER.actor()));
+            assertThat(flow.routeHead().attempt()).isEqualTo(2);
+            assertThatThrownBy(() -> flow.report(report)).isInstanceOfSatisfying(DdcTenantIngressException.class,
+                    failure -> assertThat(failure.code()).isEqualTo("TENANT_INGRESS_ROUTE_REPORT_STALE"));
+            flow.deliver("801", 2, "alpha");
+            flow.deliver("801", 2, "bravo");
+            assertThat(flow.report(fullReport(flow.routeHead(), ActionEnum.FINALIZE)).state()).isEqualTo("SUCCESS");
+            assertThat(flow.identity("alpha")).isEqualTo(identity);
+            assertThat(flow.owner.executed()).isEqualTo(ownerCalls);
+        });
+    }
+
+    @Test
+    void disabledSnapshotCannotRetireBeforeANewCommittedDrainObservationAndDoesNotConsumeLiveCapacity() throws Exception {
+        withWorkflow(flow -> {
+            flow.publish("811", 1, tenant("alpha", true));
+            flow.deliver("811", 1, "alpha");
+            assertThat(flow.report(fullReport(flow.routeHead(), ActionEnum.FINALIZE)).state()).isEqualTo("SUCCESS");
+            var old = flow.lease(List.of()).entries().getFirst();
+            var known = new TenantIngressSnapshotKnownDTO(old.host(), old.revision(), old.digest(), old.fence());
+            flow.publish("812", 2, tenant("alpha", false));
+            flow.deliver("812", 1, "alpha");
+            assertThat(flow.routeHead().targets().getFirst().prior()).singleElement().satisfies(
+                    row -> assertThat(row.state()).isEqualTo("REVOKED"));
+            assertThat(flow.report(historyReport(flow.routeHead(), ActionEnum.STOP_RENEWAL)).state()).isEqualTo("REVOKED");
+            assertThat(flow.routeHead().targets().getFirst().prior().getFirst().drainObservedAt()).isNull();
+            var observed = flow.report(historyReport(flow.routeHead(), ActionEnum.STOP_RENEWAL));
+            assertThat(observed.state()).isEqualTo("DRAINING");
+            var duringDrain = flow.routeHead();
+            assertThat(observed.drainNotBefore()).isEqualTo(
+                    duringDrain.targets().getFirst().prior().getFirst().drainObservedAt().plusSeconds(18));
+            assertThatThrownBy(() -> flow.report(historyReport(duringDrain, ActionEnum.RETIRE)))
+                    .isInstanceOfSatisfying(DdcTenantIngressException.class,
+                            failure -> assertThat(failure.code()).isEqualTo("TENANT_INGRESS_ROUTE_DRAIN_INCOMPLETE"));
+            assertThatThrownBy(() -> flow.report(fullReport(duringDrain, ActionEnum.FINALIZE)))
+                    .isInstanceOfSatisfying(DdcTenantIngressException.class,
+                            failure -> assertThat(failure.code()).isEqualTo("TENANT_INGRESS_ROUTE_DRAIN_INCOMPLETE"));
+            long waitMillis = Duration.between(Instant.now(), observed.drainNotBefore()).toMillis();
+            if (waitMillis > 0) {
+                flow.db.queryForList("SELECT pg_sleep(?)", (waitMillis + 75) / 1000.0);
+            }
+            var retire = historyReport(flow.routeHead(), ActionEnum.RETIRE);
+            var proof = retire.targets().getFirst();
+            var referenced = retire.history();
+            var routes = proof.routes().stream().map(route -> route.name().equals(proof.code() + "-entry")
+                    ? new RouteEvidenceDTO(route.name(), true, "old-route-uid", referenced.revision(), referenced.fence(),
+                            referenced.digest(), "9", 1L, 1L) : route).toList();
+            var withOldRoute = new TargetReportDTO(proof.code(), proof.host(), proof.fence(), proof.digest(), proof.outcome(),
+                    proof.reasonCode(), routes, proof.services(), proof.probes());
+            var stillReferenced = new ReportCommand(UUID.randomUUID().toString(), retire.changeId(), retire.revision(), retire.attempt(),
+                    retire.observedAt(), retire.action(), List.of(withOldRoute), referenced);
+            assertThatThrownBy(() -> flow.report(stillReferenced)).isInstanceOfSatisfying(DdcTenantIngressException.class,
+                    failure -> assertThat(failure.code()).isEqualTo("TENANT_INGRESS_ROUTE_EVIDENCE_INVALID"));
+            assertThat(flow.report(retire).state()).isEqualTo("RETIRED");
+            assertThat(flow.report(retire).state()).isEqualTo("RETIRED");
+            assertThat(flow.routeHead().targets().getFirst().prior()).isEmpty();
+            var store = flow.context.getBean(DdcTenantIngressManagementRepository.class);
+            assertThat(flow.asOperator(PERMISSIONS, () -> store.retainedSnapshotCount(ENV))).isZero();
+            assertThat(flow.snapshotState("alpha", 2)).isEqualTo("REVOKED");
+            assertThat(flow.lease(List.of()).entries()).isEmpty();
+            assertThat(flow.lease(List.of(known)).entries()).singleElement().satisfies(entry -> {
+                assertThat(entry.state()).isEqualTo(TenantIngressSnapshotStateEnum.REVOKED);
+                assertThat(entry.material()).isNull();
+            });
+            assertThat(flow.report(fullReport(flow.routeHead(), ActionEnum.FINALIZE)).state()).isEqualTo("SUCCESS");
+        });
+    }
+
+    @Test
+    void compatibleHistoryDrainDoesNotHideNewDriftOfTheServingRelease() throws Exception {
+        withWorkflow(flow -> {
+            var alpha = tenant("alpha", true);
+            var bravo = tenant("bravo", true);
+            flow.publish("821", 1, alpha, bravo);
+            flow.deliver("821", 1, "alpha");
+            flow.deliver("821", 1, "bravo");
+            assertThat(flow.report(fullReport(flow.routeHead(), ActionEnum.FINALIZE)).state()).isEqualTo("SUCCESS");
+            flow.publish("822", 2, alpha, bravo);
+            flow.deliver("822", 1, "alpha");
+            flow.deliver("822", 1, "bravo");
+            assertThat(flow.routeHead().targets().getFirst().prior().getFirst().state()).isEqualTo("SERVING");
+            assertThatThrownBy(() -> flow.report(historyReport(flow.routeHead(), ActionEnum.STOP_RENEWAL)))
+                    .isInstanceOfSatisfying(DdcTenantIngressException.class,
+                            failure -> assertThat(failure.code()).isEqualTo("TENANT_INGRESS_ROUTE_REPORT_STALE"));
+            assertThat(flow.report(fullReport(flow.routeHead(), ActionEnum.FINALIZE)).state()).isEqualTo("SUCCESS");
+            assertThat(flow.report(historyReport(flow.routeHead(), ActionEnum.STOP_RENEWAL)).state()).isEqualTo("REVOKED");
+            var current = flow.routeHead();
+            assertThat(current.targets().getFirst().prior().getFirst().drainObservedAt()).isNull();
+            Instant now = Instant.now();
+            var failing = current.targets().getLast();
+            var failure = new TargetReportDTO(failing.code(), failing.host(), failing.fence(), failing.snapshot().digest(),
+                    OutcomeEnum.FAILED, "TENANT_INGRESS_ROUTE_DRIFT", List.of(), List.of(), List.of());
+            var report = new ReportCommand(UUID.randomUUID().toString(), current.changeId(), current.revision(),
+                    current.attempt(), now, ActionEnum.OBSERVE,
+                    List.of(passing(current.targets().getFirst(), current.revision(), now), failure), null);
+            assertThat(flow.report(report).state()).isEqualTo("FAILED");
+            assertThat(flow.snapshotState("alpha", 3)).isEqualTo("SERVING");
+        });
+    }
+
+    private static TargetReportDTO passing(CurrentTargetResult target, String revision, Instant now) {
+        var snapshot = target.snapshot();
+        return DdcTenantIngressRoutePublicationTest.passing(target.code(), target.host(), target.authHost(), revision,
+                target.fence(), snapshot == null ? null : snapshot.digest(), Set.copyOf(target.applications()),
+                snapshot == null ? null : CODEC.decode(snapshot.material()), now);
+    }
+
+    private static ReportCommand fullReport(ResolveResult current, ActionEnum action) {
+        Instant now = Instant.now();
+        return new ReportCommand(UUID.randomUUID().toString(), current.changeId(), current.revision(), current.attempt(),
+                now, action, current.targets().stream().map(target -> passing(target, current.revision(), now)).toList(), null);
+    }
+
+    private static ReportCommand historyReport(ResolveResult current, ActionEnum action) {
+        Instant now = Instant.now();
+        var target = current.targets().getFirst();
+        var prior = target.prior().getFirst();
+        return new ReportCommand(UUID.randomUUID().toString(), current.changeId(), current.revision(), current.attempt(),
+                now, action, List.of(passing(target, current.revision(), now)),
+                new HistoryDTO(target.code(), target.host(), prior.revision(), prior.fence(), prior.digest()));
+    }
+
     private void withWorkflow(Consumer<WorkflowFixture> assertion) throws Exception {
         try (var database = isolatedDatabase()) {
             String yaml = persistenceYaml();
@@ -492,6 +668,8 @@ class DdcTenantIngressWorkflowPersistenceIT {
                         DdcTenantIngressSnapshotRepositoryImpl.class, DdcTenantIngressLeaseService.class,
                         DdcTenantIngressDocumentValidator.class, DdcTenantIngressAcceptedMaterialReader.class,
                         DdcTenantIngressPublicationService.class, DdcTenantIngressProvisioningService.class,
+                        DdcTenantIngressRoutePublicationConfiguration.class, DdcTenantIngressRoutePublicationService.class,
+                        DdcTenantIngressGateEvidenceValidator.class,
                         DdcTenantIngressDeliveryHandler.class, DdcConfigService.class, DdcConfigManifestFactory.class,
                         DdcOperationLogOutboxAdapter.ProducerConfiguration.class, PublishFailureRecorder.class)
                 .withBean("ddcTenantIngressProvisioningClient", DdcTenantIngressProvisioningClient.class, () -> owner)
@@ -833,6 +1011,14 @@ class DdcTenantIngressWorkflowPersistenceIT {
     private record WorkflowFixture(ApplicationContext context, JdbcTemplate db, OwnerFixture owner) {
         DdcTenantIngressPublicationService publication() {
             return context.getBean(DdcTenantIngressPublicationService.class);
+        }
+
+        ResolveResult routeHead() {
+            return context.getBean(DdcTenantIngressRoutePublicationService.class).resolve("fixture-yuheng");
+        }
+
+        ReportResult report(ReportCommand command) {
+            return context.getBean(DdcTenantIngressRoutePublicationService.class).report("fixture-yuheng", command);
         }
 
         <T> T asOperator(Set<String> permissions, Supplier<T> action) {

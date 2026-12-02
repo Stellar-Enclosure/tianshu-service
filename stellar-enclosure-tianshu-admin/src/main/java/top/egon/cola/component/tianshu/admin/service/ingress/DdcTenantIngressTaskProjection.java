@@ -7,10 +7,13 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcPublishTaskBO;
 import top.egon.cola.component.tianshu.admin.model.vo.DdcPublishTaskResult;
+import top.egon.cola.component.tianshu.admin.model.dto.DdcTenantIngressRoutePublicationDTO.OutcomeEnum;
 import top.egon.cola.component.tianshu.admin.model.vo.DdcPublishTaskResult.TargetResult;
 import top.egon.cola.component.tianshu.admin.repository.DdcConfigItemRepository;
 import top.egon.cola.component.tianshu.admin.repository.DdcTenantIngressManagementRepository;
 import top.egon.cola.component.tianshu.admin.security.tenancy.DdcTenantContextDTO;
+
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 
@@ -34,8 +37,24 @@ public class DdcTenantIngressTaskProjection {
             var desired = management.desired(task.getConfigItemId(), task.getTargetVersion()).orElseThrow(DdcTenantIngressTaskProjection::unavailable);
             if (!desired.changeId().equals(task.getChangeId()) || !Objects.equals(task.getAttemptCount(), desired.attempt())) throw unavailable();
             var rows = management.steps(desired.changeId());
+            boolean routeGate = DdcTenantIngressRoutePublicationService.ROUTE_GATE.equals(task.getPlatformEvidence().path("phase").textValue());
+            String receiptStep = routeGate ? task.getPlatformEvidence().path("receiptStep").textValue() : null;
+            Instant observedAt = routeGate ? Instant.parse(task.getPlatformEvidence().path("observedAt").textValue()) : null;
+            boolean currentSuccess = routeGate && "SUCCESS".equals(task.getStatus());
             var targets = accepted.read(desired).tenants().stream().map(tenant -> {
                 var own = rows.stream().filter(row -> tenant.code().equals(row.code())).toList();
+                if (routeGate) {
+                    var step = own.stream().filter(row -> Objects.equals(receiptStep, row.step())).findFirst().orElseThrow(
+                            DdcTenantIngressTaskProjection::unavailable);
+                    var receipt = DdcTenantIngressRoutePublicationService.receipt(step).path("evidence");
+                    boolean passed = OutcomeEnum.PASSED.getCode().equals(receipt.path("outcome").textValue());
+                    String state = !passed ? "PARTIAL_FAILURE" : currentSuccess ? "APPLIED" : "PENDING";
+                    String reason = passed ? (tenant.enabled() ? "TENANT_INGRESS_ROUTE_VERIFIED" : "TENANT_INGRESS_ROUTE_WITHDRAWN")
+                            : safeCode(receipt.path("reasonCode").textValue());
+                    return TargetResult.builder().targetBindingId(tenant.code()).targetRevision(Long.toString(desired.revision()))
+                            .desiredRevision(Long.toString(desired.revision())).platformState(state).rolloutState(state)
+                            .processState(state).reasonCode(reason).observedAt(observedAt).currentProcesses(List.of()).build();
+                }
                 var failed = own.stream().filter(row -> "FAILED".equals(row.state())).findFirst().orElse(null);
                 boolean prepared = own.stream().anyMatch(row -> "READY".equals(row.step()) && "SUCCEEDED".equals(row.state()));
                 boolean disabled = own.stream().anyMatch(row -> "DISABLED_LOCAL".equals(row.step()) && "SUCCEEDED".equals(row.state()));
@@ -46,10 +65,14 @@ public class DdcTenantIngressTaskProjection {
                         .rolloutState("UNKNOWN").processState(failed != null ? "PARTIAL_FAILURE" : "PENDING")
                         .reasonCode(reason).currentProcesses(List.of()).build();
             }).toList();
+            boolean failed = targets.stream().anyMatch(target -> "PARTIAL_FAILURE".equals(target.getPlatformState()));
+            String state = failed ? "PARTIAL_FAILURE" : currentSuccess ? "APPLIED" : "PENDING";
+            String reason = targets.stream().filter(target -> !failed || "PARTIAL_FAILURE".equals(target.getPlatformState()))
+                    .map(TargetResult::getReasonCode).findFirst().orElse("TENANT_INGRESS_PROVISIONING");
             result.setHistoryOnly(false).setTargets(targets).setDesiredRevision(Long.toString(desired.revision()))
-                    .setPlatformState(targets.stream().anyMatch(target -> "PARTIAL_FAILURE".equals(target.getPlatformState())) ? "PARTIAL_FAILURE" : "PENDING")
-                    .setRolloutState("UNKNOWN").setProcessState("FAILED".equals(task.getStatus()) ? "PARTIAL_FAILURE" : "PENDING")
-                    .setObservedAt(null).setObservationValidUntil(null).setReasonCode(targets.stream().map(TargetResult::getReasonCode).findFirst().orElse("TENANT_INGRESS_PROVISIONING"));
+                    .setPlatformState(state).setRolloutState(routeGate ? state : "UNKNOWN")
+                    .setProcessState("FAILED".equals(task.getStatus()) ? "PARTIAL_FAILURE" : state)
+                    .setObservedAt(observedAt).setObservationValidUntil(null).setReasonCode(reason);
             var finalItem = items.findActiveById(task.getConfigItemId()).orElseThrow(DdcTenantIngressTaskProjection::unavailable);
             if (!Objects.equals(finalItem.getPublishedVersion(), task.getTargetVersion())) return superseded(result, finalItem.getPublishedVersion());
             return result;

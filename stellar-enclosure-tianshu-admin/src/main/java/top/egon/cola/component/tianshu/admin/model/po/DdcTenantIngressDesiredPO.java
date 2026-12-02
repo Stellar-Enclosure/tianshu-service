@@ -50,7 +50,7 @@ public class DdcTenantIngressDesiredPO extends EgonModel<DdcTenantIngressDesired
     private String digest;
 
     @NotNull(groups = {Insert.class, Persisted.class})
-    @Pattern(regexp = "PUBLISHING|FAILED|SUPERSEDED", groups = {Insert.class, Persisted.class})
+    @Pattern(regexp = "PUBLISHING|FAILED|SUCCESS|SUPERSEDED", groups = {Insert.class, Persisted.class})
     private String state;
 
     @NotNull(groups = {Insert.class, Persisted.class})

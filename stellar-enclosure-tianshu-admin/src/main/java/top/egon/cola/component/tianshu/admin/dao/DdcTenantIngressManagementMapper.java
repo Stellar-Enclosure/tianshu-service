@@ -14,6 +14,8 @@ import top.egon.cola.component.tianshu.admin.model.po.DdcTenantIngressManagement
 import top.egon.cola.component.tianshu.admin.model.po.DdcTenantIngressSnapshotPO;
 import top.egon.cola.component.tianshu.admin.model.po.DdcTenantIngressStepPO;
 
+import top.egon.cola.component.tianshu.admin.model.bo.DdcTenantIngressLeaseRowBO.PublicationSnapshotBO;
+
 import java.io.Serializable;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -61,6 +63,8 @@ public interface DdcTenantIngressManagementMapper extends EgonColaMapper<DdcTena
 
     AcceptedHeadBO lockAcceptedHead(@Param("tenantId") long tenantId, @Param("changeId") String changeId);
 
+    AcceptedHeadBO lockRouteAcceptedHead(@Param("tenantId") long tenantId, @Param("changeId") String changeId);
+
     int insertDesired(@Param("row") DdcTenantIngressDesiredPO row);
 
     int updateDesired(@Param("context") WriteContextBO context, @Param("desired") DdcTenantIngressDesiredBO desired,
@@ -94,6 +98,21 @@ public interface DdcTenantIngressManagementMapper extends EgonColaMapper<DdcTena
                                              @Param("revision") long revision);
 
     int insertPreparedSnapshot(@Param("row") DdcTenantIngressSnapshotPO row);
+
+    List<PublicationSnapshotBO> selectPublicationSnapshots(@Param("tenantId") long tenantId,
+            @Param("environment") String environment, @Param("revision") long revision);
+
+    int promotePublicationSnapshot(@Param("context") WriteContextBO context, @Param("snapshot") PublicationSnapshotBO snapshot);
+
+    int stopSnapshotRenewal(@Param("context") WriteContextBO context, @Param("snapshot") PublicationSnapshotBO snapshot);
+
+    int observeSnapshotDrain(@Param("context") WriteContextBO context, @Param("snapshot") PublicationSnapshotBO snapshot);
+
+    int retirePublicationSnapshot(@Param("context") WriteContextBO context, @Param("snapshot") PublicationSnapshotBO snapshot);
+
+    int finishRouteTask(@Param("context") WriteContextBO context, @Param("task") DdcPublishTaskBO task,
+                        @Param("state") String state, @Param("evidence") JsonNode evidence,
+                        @Param("passed") int passed, @Param("failed") int failed, @Param("changedAt") LocalDateTime changedAt);
 
     int updateTask(@Param("context") WriteContextBO context, @Param("task") DdcPublishTaskBO task,
                    @Param("state") String state, @Param("evidence") JsonNode evidence,

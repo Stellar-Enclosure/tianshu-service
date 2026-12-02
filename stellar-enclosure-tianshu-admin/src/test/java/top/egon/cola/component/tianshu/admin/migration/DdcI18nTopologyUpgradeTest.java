@@ -606,7 +606,9 @@ class DdcI18nTopologyUpgradeTest {
             var phase2Topology = validator.validate(phase2, loader.load(phase2));
             assertThat(previous.profiles()).isEqualTo(phase2Topology.profiles());
             assertThat(previous.fingerprint()).isEqualTo(phase2Topology.fingerprint());
-            var full = manifest("db/egon-mp/repository-manifest.json");
+            var complete = manifest("db/egon-mp/repository-manifest.json");
+            var full = DdcPersistenceMigrationCli.manifestForMode(
+                    DdcPersistenceMigrationCli.Mode.UPGRADE_TENANT_INGRESS_MANAGEMENT, complete);
             var predecessor = DdcPersistenceMigrationCli.manifestForMode(DdcPersistenceMigrationCli.Mode.UPGRADE_TENANT_INGRESS, full);
             var runner = new EgonColaPostgreDdlRunner(validation, new PathMatchingResourcePatternResolver(),
                     Clock.systemUTC(), Duration.ofSeconds(3), Duration.ofSeconds(30));
@@ -625,6 +627,14 @@ class DdcI18nTopologyUpgradeTest {
                 DdcPersistenceMigrationCli.main(command);
                 assertThat(realHistory(primary, "public")).containsExactlyElementsOf(history(full, 3, true, topology.fingerprint()));
                 assertThat(realHistory(primary, "egon_outbox")).containsExactlyElementsOf(history(outbox, 0, true, topology.fingerprint()));
+            }
+            var promotedOutbox = realHistory(primary, "egon_outbox");
+            var append = new String[]{"initialize", "--target-config", target.toString()};
+            for (int attempt = 0; attempt < 2; attempt++) {
+                DdcPersistenceMigrationCli.main(append);
+                DdcPersistenceMigrationCli.main(new String[]{"validate", "--target-config", target.toString()});
+                assertThat(realHistory(primary, "public")).containsExactlyElementsOf(history(complete, 3, true, topology.fingerprint()));
+                assertThat(realHistory(primary, "egon_outbox")).containsExactlyElementsOf(promotedOutbox);
             }
         } finally {
             Files.deleteIfExists(target);

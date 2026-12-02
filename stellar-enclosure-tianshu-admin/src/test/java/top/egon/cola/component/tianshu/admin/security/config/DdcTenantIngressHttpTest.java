@@ -17,12 +17,17 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.support.AnnotationConfigWebApplicationContext;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 import top.egon.cola.component.common.core.validation.ValidationUtils;
+import top.egon.cola.component.tianshu.admin.config.DdcTenantIngressExceptionAdvice;
 import top.egon.cola.component.tianshu.admin.config.DdcTenantIngressProperties;
 import top.egon.cola.component.tianshu.admin.security.ingress.DdcTenantIngressControlProperties;
 import top.egon.cola.component.tianshu.admin.controller.config.DdcTenantIngressConfigController;
 import top.egon.cola.component.tianshu.admin.controller.config.DdcTenantIngressLeaseController;
+import top.egon.cola.component.tianshu.admin.controller.config.DdcTenantIngressRoutePublicationController;
+import top.egon.cola.component.tianshu.admin.model.dto.DdcTenantIngressRoutePublicationDTO.ReportResult;
+import top.egon.cola.component.tianshu.admin.model.dto.DdcTenantIngressRoutePublicationDTO.ResolveResult;
 import top.egon.cola.component.tianshu.admin.security.management.DdcAdminAuthenticationEntryPoint;
 import top.egon.cola.component.tianshu.admin.service.config.DdcTenantIngressLeaseService;
+import top.egon.cola.component.tianshu.admin.service.ingress.DdcTenantIngressRoutePublicationService;
 import top.egon.cola.platform.tianquan.shoubing.contract.ServiceIdentityPrincipal;
 import top.egon.cola.platform.tianquan.shoubing.contract.ServiceTokenContext;
 import top.egon.cola.platform.tianquan.shoubing.starter.ingress.TenantIngressContextFilter;
@@ -45,6 +50,7 @@ import top.egon.cola.platform.tianquan.shoubing.starter.security.domain.TokenAud
 
 import java.net.URI;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -52,6 +58,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -60,6 +67,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import static top.egon.cola.component.tianshu.admin.config.DdcTenantIngressTestFixture.*;
 import static top.egon.cola.component.tianshu.admin.controller.config.DdcTenantIngressLeaseController.PATH;
+import static top.egon.cola.component.tianshu.admin.controller.config.DdcTenantIngressRoutePublicationController.REPORT;
+import static top.egon.cola.component.tianshu.admin.controller.config.DdcTenantIngressRoutePublicationController.RESOLVE;
 
 class DdcTenantIngressHttpTest {
     private static final String PREFIX = "egon.cola.component.tianshu.tenant-ingress.";
@@ -79,7 +88,7 @@ class DdcTenantIngressHttpTest {
         assertThat(first.apply(100L, batch(2, 1, TenantIngressSnapshotStateEnum.SERVING))).isTrue();
         assertThat(second.apply(100L, batch(1, 1, TenantIngressSnapshotStateEnum.SERVING))).isTrue();
 
-        byte[] bytes = successfulConfig(firstMvc.perform(ingress(get(CONFIG_PATH), "2", true)))
+        byte[] bytes = successfulConfig(firstMvc.perform(ingress(get(CONFIG_PATH), "2", true)), 2)
                 .andReturn().getResponse().getContentAsByteArray();
         secondMvc.perform(ingress(get(CONFIG_PATH), "2", true)).andExpect(status().isServiceUnavailable())
                 .andExpect(header().string("Retry-After", "1"))
@@ -88,11 +97,11 @@ class DdcTenantIngressHttpTest {
         now.incrementAndGet();
         assertThat(second.apply(101L, batch(1, 1, TenantIngressSnapshotStateEnum.SERVING,
                 batch(2, 1, TenantIngressSnapshotStateEnum.SERVING).entries().getFirst()))).isTrue();
-        assertThat(successfulConfig(secondMvc.perform(ingress(get(CONFIG_PATH), "2", true)))
+        assertThat(successfulConfig(secondMvc.perform(ingress(get(CONFIG_PATH), "2", true)), 2)
                 .andReturn().getResponse().getContentAsByteArray()).isEqualTo(bytes);
         assertThat(new String(bytes, java.nio.charset.StandardCharsets.UTF_8)).startsWith("window.__STELLAR_CONFIG__ = Object.freeze(")
                 .contains("\\u003cshown\\u003e\\u0026").doesNotContain("<shown>");
-        successfulConfig(secondMvc.perform(ingress(head(CONFIG_PATH), "1", true))).andExpect(content().bytes(new byte[0]));
+        successfulConfig(secondMvc.perform(ingress(head(CONFIG_PATH), "1", true)), 1).andExpect(content().bytes(new byte[0]));
         secondMvc.perform(ingress(get(CONFIG_PATH + "?tenant=7"), "1", true)).andExpect(status().isBadRequest());
         secondMvc.perform(ingress(get(CONFIG_PATH).content("tenant=7"), "1", true)).andExpect(status().isBadRequest());
         secondMvc.perform(ingress(get(CONFIG_PATH), "1", false)).andExpect(status().isForbidden());
@@ -168,6 +177,87 @@ class DdcTenantIngressHttpTest {
         }
     }
 
+    @Test
+    void routeAuthorityRequiresExactPublisherAndSeparateScopesBeforeParsingTheReport() throws Exception {
+        try (var context = new AnnotationConfigWebApplicationContext()) {
+            context.setServletContext(new MockServletContext());
+            String publisher = "yuheng-publisher";
+            String binding = PREFIX + "publisher-callers." + publisher + ".";
+            Map<String, Object> settings = new HashMap<>(Map.of(
+                    DdcTenantIngressProperties.ON, "true",
+                    PREFIX + "environment", "test",
+                    PREFIX + "control-owner-identity-tenant-id", ALTERNATE_OWNER,
+                    binding + "issuer", ISSUER.toString(),
+                    binding + "resource-uri", RESOURCE.toString(),
+                    binding + "app-id", "yuheng-app",
+                    binding + "source-biz-code", "xingyuan",
+                    binding + "source-app-code", "yuheng"));
+            int index = 0;
+            for (String app : DdcTenantIngressProperties.LOCAL_APPS) {
+                settings.put(binding + "apps[" + index++ + "]", app);
+            }
+            context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("test", settings));
+            context.register(FeedConfiguration.class);
+            context.refresh();
+            MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+            var verifier = context.getBean(ServiceAccessTokenVerifier.class);
+            var authority = context.getBean(DdcTenantIngressRoutePublicationService.class);
+            when(verifier.verify("read")).thenReturn(publisher(publisher, ALTERNATE_OWNER, DdcTenantIngressProperties.ROUTE_READ_SCOPE));
+            when(verifier.verify("report")).thenReturn(publisher(publisher, ALTERNATE_OWNER, DdcTenantIngressProperties.ROUTE_REPORT_SCOPE));
+            when(verifier.verify("foreign")).thenReturn(publisher(publisher, "8102", DdcTenantIngressProperties.ROUTE_READ_SCOPE));
+            when(verifier.verify("other-client")).thenReturn(publisher("other-publisher", ALTERNATE_OWNER,
+                    DdcTenantIngressProperties.ROUTE_READ_SCOPE));
+            mvc.perform(post(RESOLVE)).andExpect(status().isUnauthorized());
+            mvc.perform(routeRequest(RESOLVE, "foreign", "{}")).andExpect(status().isForbidden());
+            mvc.perform(routeRequest(RESOLVE, "other-client", "{}")).andExpect(status().isForbidden());
+            mvc.perform(routeRequest(RESOLVE, "report", "{}")).andExpect(status().isForbidden());
+            mvc.perform(routeRequest(REPORT, "read", "{invalid")).andExpect(status().isForbidden());
+            mvc.perform(routeRequest(RESOLVE, "read", "{}").with(request -> {
+                request.setLocalPort(TenantIngressProperties.PORT);
+                return request;
+            })).andExpect(status().isForbidden());
+            mvc.perform(routeRequest(RESOLVE, "read", "{\"unknown\":true}")).andExpect(status().isBadRequest());
+            mvc.perform(routeRequest(REPORT, "report", "{\"attempt\":1,\"attempt\":2}")).andExpect(status().isBadRequest());
+            verifyNoInteractions(authority);
+
+            when(authority.resolve(publisher)).thenReturn(new ResolveResult(NOW, "test", null, null, null, null, null, List.of()));
+            mvc.perform(routeRequest(RESOLVE, "read", "{}")).andExpect(status().isOk())
+                    .andExpect(header().string("Cache-Control", "no-store"))
+                    .andExpect(jsonPath("$.targets").isEmpty());
+            var reportId = "0f5fee71-789b-4a82-a8fb-113c7cf46ba2";
+            var body = """
+                    {"reportId":"%s","changeId":"901","revision":"2","attempt":1,"observedAt":"%s",
+                     "action":"FINALIZE","targets":[{"code":"alpha","host":"%s","fence":"1","outcome":"FAILED",
+                     "reasonCode":"TENANT_INGRESS_ROUTE_FAILURE","routes":[],"services":[],"probes":[]}],"history":null}
+                    """.formatted(reportId, NOW, HOST);
+            mvc.perform(routeRequest(REPORT, "report", body.replace("\"revision\":\"2\"", "\"revision\":2")))
+                    .andExpect(status().isBadRequest());
+            mvc.perform(routeRequest(REPORT, "report", body.replace("\"probes\":", "\"unexpected\":0,\"probes\":")))
+                    .andExpect(status().isBadRequest());
+            mvc.perform(routeRequest(REPORT, "report", body.replace("\"FINALIZE\"", "\"finalize\"")))
+                    .andExpect(status().isBadRequest());
+            mvc.perform(routeRequest(REPORT, "report", body.replace("\"FINALIZE\"", "0")))
+                    .andExpect(status().isBadRequest());
+            when(authority.report(eq(publisher), any()))
+                    .thenReturn(new ReportResult(reportId, "FAILED", null));
+            mvc.perform(routeRequest(REPORT, "report", body)).andExpect(status().isOk())
+                    .andExpect(header().string("Cache-Control", "no-store"))
+                    .andExpect(jsonPath("$.reportId").value(reportId));
+        }
+    }
+
+    private static MockHttpServletRequestBuilder routeRequest(String path, String token, String body) {
+        return post(path).header("Authorization", "Bearer " + token).contentType("application/json").content(body);
+    }
+
+    private static AccessTokenVerification.Valid<ServiceIdentityPrincipal> publisher(String client, String owner, String scope) {
+        var scopes = Set.of(scope);
+        var principal = new ServiceIdentityPrincipal(client, owner, client, "fixture-token", RESOURCE, 1L, scopes,
+                "xingyuan", "yuheng", "test", "fixture-credential", NOW, NOW.plusSeconds(60), "yuheng-app", ServiceTokenContext.TENANT);
+        return new AccessTokenVerification.Valid<>(principal, scopes,
+                new TokenAuditProofBO(ISSUER, RESOURCE, "a".repeat(64), "b".repeat(64), "c".repeat(64)), ISSUER);
+    }
+
     private static MockMvc configMvc(TenantIngressSnapshotLeaseStore store, DdcTenantIngressLeaseService authority) {
         var properties = new TenantIngressProperties();
         properties.setEnabled(true);
@@ -180,12 +270,15 @@ class DdcTenantIngressHttpTest {
                 .addFilters(new TenantIngressContextFilter(properties, store, errors)).build();
     }
 
-    private static ResultActions successfulConfig(ResultActions result) throws Exception {
+    private static ResultActions successfulConfig(ResultActions result, long revision) throws Exception {
         return result.andExpect(status().isOk()).andExpect(content().contentType("application/javascript;charset=utf-8"))
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(header().string("X-Content-Type-Options", "nosniff"))
                 .andExpect(header().string("Referrer-Policy", "no-referrer"))
-                .andExpect(header().string("Vary", "Host")).andExpect(cookie().doesNotExist("JSESSIONID"));
+                .andExpect(header().string("Vary", "Host"))
+                .andExpect(header().string("X-Stellar-Entry-Revision", Long.toString(revision)))
+                .andExpect(header().string("X-Stellar-Entry-Digest", CODEC.digest(material(revision))))
+                .andExpect(cookie().doesNotExist("JSESSIONID"));
     }
 
     private static MockHttpServletRequestBuilder ingress(MockHttpServletRequestBuilder request, String revision, boolean dedicated) {
@@ -227,7 +320,8 @@ class DdcTenantIngressHttpTest {
     @EnableWebMvc
     @EnableWebSecurity
     @EnableConfigurationProperties({DdcTenantIngressProperties.class, DdcTenantIngressControlProperties.class})
-    @Import({DdcTenantIngressSecurityConfiguration.class, DdcTenantIngressLeaseController.class})
+    @Import({DdcTenantIngressSecurityConfiguration.class, DdcTenantIngressLeaseController.class,
+            DdcTenantIngressRoutePublicationController.class, DdcTenantIngressExceptionAdvice.class})
     static class FeedConfiguration {
         @Bean("jacksonObjectMapper") ObjectMapper mapper() { return MAPPER; }
         @Bean TenantIngressErrorWriter tenantIngressErrorWriter() { return new TenantIngressErrorWriter(MAPPER); }
@@ -242,9 +336,12 @@ class DdcTenantIngressHttpTest {
             return observations;
         }
         @Bean IdpSecurityObservationFilter idpSecurityObservationFilter(IdpObservedVerificationComponent observations) {
-            return new IdpSecurityObservationFilter(observations, new IdpEndpointAuthenticationPolicy(List.of(), List.of(PATH), false));
+            return new IdpSecurityObservationFilter(observations, new IdpEndpointAuthenticationPolicy(List.of(), List.of(PATH, RESOLVE, REPORT), false));
         }
         @Bean DdcTenantIngressLeaseService ddcTenantIngressLeaseService() { return mock(DdcTenantIngressLeaseService.class); }
+        @Bean DdcTenantIngressRoutePublicationService ddcTenantIngressRoutePublicationService() {
+            return mock(DdcTenantIngressRoutePublicationService.class);
+        }
         @Bean(destroyMethod = "close") jakarta.validation.ValidatorFactory leaseValidationFactory() {
             return Validation.buildDefaultValidatorFactory();
         }

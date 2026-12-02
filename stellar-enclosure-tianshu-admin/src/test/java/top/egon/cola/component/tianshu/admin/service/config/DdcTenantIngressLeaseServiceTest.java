@@ -6,6 +6,7 @@ import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
 import top.egon.cola.component.tianshu.admin.config.DdcTenantIngressProperties;
+import top.egon.cola.component.tianshu.admin.model.bo.DdcTenantIngressLeaseRowBO;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcTenantIngressLeaseRowBO.KnownRevisionBO;
 import top.egon.cola.component.tianshu.admin.repository.DdcTenantIngressSnapshotRepository;
 import top.egon.cola.component.tianshu.admin.security.tenancy.DdcTenantBindingDTO;
@@ -54,7 +55,7 @@ class DdcTenantIngressLeaseServiceTest {
             assertThat(MDC.get("userId")).isEqualTo("service:tenant-ingress");
             return List.of(snapshot);
         });
-        when(repository.readPrimaryBatch("test", PORTAL, List.of(new KnownRevisionBO(HOST, 1)), 1001))
+        when(repository.readPrimaryBatch("test", PORTAL, List.of(new KnownRevisionBO(HOST, 1)), 1002))
                 .thenReturn(List.of(snapshot));
         var first = service.resolve(request(), PORTAL);
         assertThat(first.issuedAt()).isEqualTo(NOW);
@@ -79,7 +80,7 @@ class DdcTenantIngressLeaseServiceTest {
                     .matches(failure -> failure.reason() == DdcTenantIngressLeaseService.ReasonEnum.UNAVAILABLE);
         }
         var old = row(1, 2, 1, true);
-        when(repository.readPrimaryBatch("test", PORTAL, List.of(new KnownRevisionBO(HOST, 1)), 1001))
+        when(repository.readPrimaryBatch("test", PORTAL, List.of(new KnownRevisionBO(HOST, 1)), 1002))
                 .thenReturn(List.of(old));
         assertThat(service.resolve(request(new TenantIngressSnapshotKnownDTO(HOST, "1", old.digest(), "1")), PORTAL).entries())
                 .singleElement().satisfies(entry -> {
@@ -100,10 +101,29 @@ class DdcTenantIngressLeaseServiceTest {
                 .isThrownBy(() -> service.resolve(request(known, known), PORTAL))
                 .matches(failure -> failure.reason() == DdcTenantIngressLeaseService.ReasonEnum.INVALID_REQUEST);
         verifyNoInteractions(repository);
-        when(repository.readPrimaryBatch("test", Set.of("yuheng"), List.of(new KnownRevisionBO(HOST, 1)), 1001))
+        when(repository.readPrimaryBatch("test", Set.of("yuheng"), List.of(new KnownRevisionBO(HOST, 1)), 1002))
                 .thenReturn(List.of());
         assertThatExceptionOfType(DdcTenantIngressLeaseService.Rejected.class)
                 .isThrownBy(() -> service.resolve(request(known), Set.of("yuheng")))
+                .matches(failure -> failure.reason() == DdcTenantIngressLeaseService.ReasonEnum.SCOPE_DENIED);
+    }
+
+    @Test
+    void returnsScopedRetiredKnownWithoutServingOrResendingMaterial() {
+        var old = row(1, 2, 1, true);
+        var retired = new DdcTenantIngressLeaseRowBO(
+                old.host(), old.identityTenantId(), old.revision(), old.fence(), old.revisionFence(), old.revoked(),
+                "REVOKED", old.digest(), old.material(), true);
+        when(repository.readPrimaryBatch("test", PORTAL, List.of(new KnownRevisionBO(HOST, 1)), 1002))
+                .thenReturn(List.of(retired));
+        var known = new TenantIngressSnapshotKnownDTO(HOST, "1", old.digest(), "1");
+        assertThat(service.resolve(request(known), PORTAL).entries()).singleElement().satisfies(entry -> {
+            assertThat(entry.state()).isEqualTo(TenantIngressSnapshotStateEnum.REVOKED);
+            assertThat(entry.fence()).isEqualTo("2");
+            assertThat(entry.material()).isNull();
+        });
+        assertThatExceptionOfType(DdcTenantIngressLeaseService.Rejected.class)
+                .isThrownBy(() -> service.resolve(request(new TenantIngressSnapshotKnownDTO(HOST, "1", "b".repeat(64), "1")), PORTAL))
                 .matches(failure -> failure.reason() == DdcTenantIngressLeaseService.ReasonEnum.SCOPE_DENIED);
     }
 

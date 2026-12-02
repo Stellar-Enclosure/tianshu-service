@@ -5,6 +5,7 @@ import top.egon.cola.component.tianshu.admin.model.bo.DdcPublishTaskBO;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcTenantIngressDesiredBO;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcTenantIngressIntentBO;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcTenantIngressStepBO;
+import top.egon.cola.component.tianshu.admin.model.bo.DdcTenantIngressLeaseRowBO.PublicationSnapshotBO;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -47,6 +48,21 @@ public interface DdcTenantIngressManagementRepository {
     long retainedSnapshotCount(String environment);
 
     void sealSnapshot(DdcTenantIngressIntentBO intent, DdcTenantIngressDesiredBO desired, String canonicalJson, String digest);
+
+    List<PublicationSnapshotBO> publicationSnapshots(String environment, long revision);
+
+    Optional<PublicationSnapshotBO> lockPublicationSnapshot(DdcTenantIngressIntentBO intent, long revision);
+
+    void promotePublicationSnapshot(PublicationSnapshotBO snapshot);
+
+    void stopSnapshotRenewal(PublicationSnapshotBO snapshot);
+
+    void observeSnapshotDrain(PublicationSnapshotBO snapshot);
+
+    void retirePublicationSnapshot(PublicationSnapshotBO snapshot);
+
+    boolean finishRouteTask(DdcPublishTaskBO task, String state, JsonNode evidence, int passed, int failed,
+                            LocalDateTime changedAt);
 
     boolean updateTask(DdcPublishTaskBO task, String state, JsonNode evidence, String failureStage, LocalDateTime changedAt);
 

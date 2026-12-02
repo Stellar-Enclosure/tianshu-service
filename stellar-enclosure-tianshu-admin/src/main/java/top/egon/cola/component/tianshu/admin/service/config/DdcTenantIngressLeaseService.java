@@ -61,9 +61,10 @@ public class DdcTenantIngressLeaseService {
         Map<KnownRevisionBO, TenantIngressSnapshotKnownDTO> known = knownEntries(request);
         Instant issuedAt = clock.instant();
         List<DdcTenantIngressLeaseRowBO> rows = authorityBatch(allowedApps, List.copyOf(known.keySet()));
-        if (rows == null || rows.size() > MAX_ENTRIES) throw new Rejected(ReasonEnum.UNAVAILABLE);
+        if (rows == null || rows.size() > MAX_ENTRIES + known.size()) throw new Rejected(ReasonEnum.UNAVAILABLE);
 
         List<TenantIngressSnapshotLeaseEntryDTO> entries = new ArrayList<>();
+        List<TenantIngressSnapshotLeaseEntryDTO> retiredKnown = new ArrayList<>();
         Set<KnownRevisionBO> inScope = new HashSet<>();
         for (DdcTenantIngressLeaseRowBO row : rows) {
             var material = readMaterial(row);
@@ -75,11 +76,21 @@ public class DdcTenantIngressLeaseService {
             if (previous != null && Long.parseLong(previous.fence()) > row.fence()) {
                 throw new Rejected(ReasonEnum.UNAVAILABLE);
             }
-            entries.add(new TenantIngressSnapshotLeaseEntryDTO(row.host(), Long.toString(row.revision()), row.digest(),
-                    Long.toString(row.fence()), state(row),
-                    previous != null && row.digest().equals(previous.digest()) ? null : material.json()));
+            if (row.retired()) {
+                if (previous == null || !row.digest().equals(previous.digest())) throw new Rejected(ReasonEnum.SCOPE_DENIED);
+                retiredKnown.add(new TenantIngressSnapshotLeaseEntryDTO(row.host(), Long.toString(row.revision()),
+                        row.digest(), Long.toString(row.fence()), TenantIngressSnapshotStateEnum.REVOKED, null));
+            } else {
+                entries.add(new TenantIngressSnapshotLeaseEntryDTO(row.host(), Long.toString(row.revision()), row.digest(),
+                        Long.toString(row.fence()), state(row),
+                        previous != null && row.digest().equals(previous.digest()) ? null : material.json()));
+            }
         }
+        if (entries.size() > MAX_ENTRIES) throw new Rejected(ReasonEnum.UNAVAILABLE);
         if (!inScope.containsAll(known.keySet())) throw new Rejected(ReasonEnum.SCOPE_DENIED);
+        // The complete live batch has priority. An authenticated, scoped retired known key omitted here
+        // has no renewal in the replacement view, while unknown/unscoped keys still fail above.
+        entries.addAll(retiredKnown.subList(0, Math.min(MAX_ENTRIES - entries.size(), retiredKnown.size())));
         if (!clock.instant().isBefore(issuedAt.plus(LEASE_DURATION))) throw new Rejected(ReasonEnum.UNAVAILABLE);
         return new TenantIngressSnapshotLeaseResponseDTO(issuedAt, issuedAt.plus(LEASE_DURATION), entries);
     }
@@ -89,7 +100,7 @@ public class DdcTenantIngressLeaseService {
             var mapped = registry.requireByIdentityTenantId(properties.controlOwnerIdentityTenantId().toString());
             var owner = new DdcTenantContextDTO(mapped.getTenantId(), mapped.getIdentityTenantId(), "service:tenant-ingress");
             return contexts.call(owner, () -> transaction.execute(
-                    status -> repository.readPrimaryBatch(properties.environment(), allowedApps, known, MAX_ENTRIES + 1)));
+                    status -> repository.readPrimaryBatch(properties.environment(), allowedApps, known, MAX_ENTRIES + known.size() + 1)));
         } catch (RuntimeException failure) {
             log.debug("Tenant ingress authority read failed: {}", failure.getClass().getSimpleName());
             throw new Rejected(ReasonEnum.UNAVAILABLE);

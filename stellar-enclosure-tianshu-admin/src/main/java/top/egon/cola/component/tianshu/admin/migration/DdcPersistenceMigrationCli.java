@@ -631,7 +631,8 @@ public final class DdcPersistenceMigrationCli {
         int size = mode == Mode.UPGRADE_I18N ? 5 : mode == Mode.UPGRADE_LIST_TEMPLATES ? 7
                 : mode == Mode.UPGRADE_CLOUD_DELIVERY ? 9 : mode == Mode.UPGRADE_NATIVE_CONFIG_ROLLOUT ? 10
                 : mode == Mode.UPGRADE_SERVICE_OBSERVATION ? 11
-                : mode == Mode.UPGRADE_TENANT_INGRESS ? 13 : manifest.scripts().size();
+                : mode == Mode.UPGRADE_TENANT_INGRESS ? 13
+                : mode == Mode.UPGRADE_TENANT_INGRESS_MANAGEMENT ? 14 : manifest.scripts().size();
         if (manifest.scripts().size() < size) throw new IllegalStateException("TIANSHU_UPGRADE_MANIFEST_PREFIX_REQUIRED");
         return size == manifest.scripts().size() ? manifest : new EgonColaDdlManifestBO(
                 manifest.family(), List.copyOf(manifest.scripts().subList(0, size)), manifest.freshBaselineVersion());

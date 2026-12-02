@@ -58,6 +58,7 @@ public class DdcTenantIngressConfigController {
         response.setHeader("Referrer-Policy", "no-referrer");
         response.setHeader(HttpHeaders.VARY, HttpHeaders.HOST);
         response.setHeader("X-Stellar-Entry-Revision", pinned.revision());
+        response.setHeader("X-Stellar-Entry-Digest", pinned.digest());
         if (!"HEAD".equals(request.getMethod())) {
             String script = "window.__STELLAR_CONFIG__ = Object.freeze(" + json + ");";
             response.getOutputStream().write(script.getBytes(StandardCharsets.UTF_8));

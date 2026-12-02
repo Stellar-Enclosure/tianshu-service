@@ -20,6 +20,7 @@ import top.egon.cola.component.tianshu.admin.model.bo.DdcPublishTaskBO;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcTenantIngressDesiredBO;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcTenantIngressIntentBO;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcTenantIngressStepBO;
+import top.egon.cola.component.tianshu.admin.model.bo.DdcTenantIngressLeaseRowBO.PublicationSnapshotBO;
 import top.egon.cola.component.tianshu.admin.model.convertor.DdcTenantIngressDesiredConverter;
 import top.egon.cola.component.tianshu.admin.model.convertor.DdcTenantIngressIntentConverter;
 import top.egon.cola.component.tianshu.admin.model.convertor.DdcTenantIngressStepConverter;
@@ -177,7 +178,11 @@ public class DdcTenantIngressManagementRepositoryImpl
     @Override
     public DdcTenantIngressDesiredBO changeDesiredState(DdcTenantIngressDesiredBO previous, String state, int attempt) {
         var context = writeContext();
-        if (!"SUPERSEDED".equals(state)) requireExpectedHead(context.tenantId(), previous);
+        if ("SUCCESS".equals(previous.state()) || "SUCCESS".equals(state)) {
+            requireExpectedHead(mapper.lockRouteAcceptedHead(context.tenantId(), previous.changeId()), previous);
+        } else if (!"SUPERSEDED".equals(state)) {
+            requireExpectedHead(context.tenantId(), previous);
+        }
         requireApplied(mapper.updateDesired(context, previous, state, attempt));
         return desired(previous.configItemId(), previous.revision()).orElseThrow(DdcTenantIngressManagementRepositoryImpl::stale);
     }
@@ -220,6 +225,60 @@ public class DdcTenantIngressManagementRepositoryImpl
     }
 
     @Override
+    public List<PublicationSnapshotBO> publicationSnapshots(String environment, long revision) {
+        var values = mapper.selectPublicationSnapshots(tenantId(), environment, revision);
+        if (values.size() > MAX_RETAINED_SNAPSHOTS) throw new IllegalStateException(SNAPSHOT_CAPACITY);
+        return List.copyOf(values);
+    }
+
+    @Override
+    public Optional<PublicationSnapshotBO> lockPublicationSnapshot(DdcTenantIngressIntentBO intent, long revision) {
+        var context = writeContext();
+        var current = requireLockedIntent(context.tenantId(), intent);
+        var binding = mapper.lockBinding(context.tenantId(), current.environment(), current.host());
+        if (binding == null) return Optional.empty();
+        requireMatchingBinding(current, binding);
+        var snapshot = mapper.selectSnapshot(context.tenantId(), binding.getId(), revision);
+        return Optional.ofNullable(snapshot).map(row -> new PublicationSnapshotBO(row.getId(), row.getBindingId(),
+                binding.getIdentityTenantId(), binding.getHost(), row.getRevision(), row.getFence(), binding.getFence(),
+                binding.getRevoked(), row.getDigest(), row.getMaterial(), row.getState(), row.getVersion(),
+                row.getDrainObservedAt(), row.getRetiredAt()));
+    }
+
+    @Override
+    public void promotePublicationSnapshot(PublicationSnapshotBO snapshot) {
+        var context = writeContext();
+        if (snapshot.logicallyRevoked() || snapshot.retiredAt() != null) throw stale();
+        if ("SERVING".equals(snapshot.state())) return;
+        requireApplied(mapper.promotePublicationSnapshot(context, snapshot));
+    }
+
+    @Override
+    public void stopSnapshotRenewal(PublicationSnapshotBO snapshot) {
+        requireApplied(mapper.stopSnapshotRenewal(writeContext(), snapshot));
+    }
+
+    @Override
+    public void observeSnapshotDrain(PublicationSnapshotBO snapshot) {
+        requireApplied(mapper.observeSnapshotDrain(writeContext(), snapshot));
+    }
+
+    @Override
+    public void retirePublicationSnapshot(PublicationSnapshotBO snapshot) {
+        requireApplied(mapper.retirePublicationSnapshot(writeContext(), snapshot));
+    }
+
+    @Override
+    public boolean finishRouteTask(DdcPublishTaskBO task, String state, JsonNode evidence, int passed, int failed,
+                                   LocalDateTime changedAt) {
+        var context = writeContext();
+        var head = mapper.lockRouteAcceptedHead(context.tenantId(), task.getChangeId());
+        return head != null && Objects.equals(head.configItemId(), task.getConfigItemId())
+                && Objects.equals(head.revision(), task.getTargetVersion()) && task.getAttemptCount() == head.attempt()
+                && mapper.finishRouteTask(context, task, state, evidence, passed, failed, changedAt) == 1;
+    }
+
+    @Override
     public boolean updateTask(DdcPublishTaskBO task, String state, JsonNode evidence, String failureStage, LocalDateTime changedAt) {
         var context = writeContext();
         if (evidence == null || !"TENANT_INGRESS".equals(evidence.path("kind").textValue())) return false;
@@ -251,8 +310,11 @@ public class DdcTenantIngressManagementRepositoryImpl
     }
 
     private void requireExpectedHead(long owner, DdcTenantIngressDesiredBO expected) {
-        var head = lockAcceptedHead(owner, expected.changeId());
-        if (head.id() != expected.id() || head.version() != expected.version()
+        requireExpectedHead(lockAcceptedHead(owner, expected.changeId()), expected);
+    }
+
+    private static void requireExpectedHead(AcceptedHeadBO head, DdcTenantIngressDesiredBO expected) {
+        if (head == null || head.id() != expected.id() || head.version() != expected.version()
                 || head.attempt() != expected.attempt()) throw stale();
     }
 

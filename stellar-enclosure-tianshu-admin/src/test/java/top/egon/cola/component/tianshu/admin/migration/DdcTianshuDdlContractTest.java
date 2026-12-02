@@ -62,11 +62,11 @@ class DdcTianshuDdlContractTest {
     @Test
     void tenantIngressManagementAddsOneManagedVersionAndThreeExactRoutes() throws Exception {
         var manifest = OBJECT_MAPPER.readValue(requiredResource(TIANSHU_MANIFEST), EgonColaDdlManifestBO.class);
-        assertThat(manifest.scripts()).hasSize(14);
+        assertThat(manifest.scripts()).hasSize(15);
         var phase2 = manifest.scripts().get(12);
         assertThat(phase2.version()).isEqualTo("20261202_001");
         assertThat(phase2.sha256()).isEqualTo("983eab7204211f46d352b9cdefafad5ebc3b813d75a105abde58b9fbd3637cb6");
-        var management = manifest.scripts().getLast();
+        var management = manifest.scripts().get(13);
         assertThat(management.version()).isEqualTo("20261202_002");
         assertThat(management.path()).isEqualTo("db/egon-mp/V20261202_002__tianshu_tenant_ingress_management.sql");
         byte[] sql = requiredResource(management.path());
@@ -79,6 +79,22 @@ class DdcTianshuDdlContractTest {
                 .bind(EgonColaShardingProperties.PREFIX, Bindable.of(EgonColaShardingProperties.class)).get();
         assertThat(tables).allSatisfy(table -> assertThat(sharding.getTables().get(table))
                 .isNotNull().satisfies(route -> assertThat(route.type()).isEqualTo("STANDARD_TENANT_ID")));
+    }
+
+    @Test
+    void tenantIngressRouteAuthorityAddsOneManagedTailWithoutNewTopology() throws Exception {
+        var manifest = OBJECT_MAPPER.readValue(requiredResource(TIANSHU_MANIFEST), EgonColaDdlManifestBO.class);
+        assertThat(manifest.scripts()).hasSize(15);
+        var phase3 = manifest.scripts().get(13);
+        assertThat(phase3.sha256()).isEqualTo("6e4d1f839edbe64a65a6a1d543fe7147f09a8b0eabf8b05407d6af6f25d15d34");
+        var routes = manifest.scripts().getLast();
+        assertThat(routes.version()).isEqualTo("20261202_003");
+        assertThat(routes.path()).isEqualTo("db/egon-mp/V20261202_003__tianshu_tenant_ingress_route_publication.sql");
+        byte[] sql = requiredResource(routes.path());
+        assertThat(routes.sha256()).isEqualTo(sha256(sql));
+        assertThat(new String(sql, java.nio.charset.StandardCharsets.UTF_8))
+                .contains("drain_observed_at", "retired_at", "SUCCESS", "TENANT_INGRESS_SNAPSHOT_IMMUTABLE")
+                .doesNotContain("CREATE TABLE", "DROP TABLE");
     }
 
     private static final String TIANSHU_MANIFEST = "db/egon-mp/repository-manifest.json";
@@ -145,7 +161,7 @@ class DdcTianshuDdlContractTest {
 
         assertThat(manifest.path("family").asText()).isEqualTo("tianshu");
         assertThat(typedManifest.family()).isEqualTo("tianshu");
-        assertThat(manifest.path("scripts").size()).isEqualTo(14);
+        assertThat(manifest.path("scripts").size()).isEqualTo(15);
         JsonNode receipt = manifest.path("scripts").get(11);
         assertThat(receipt.path("version").asText()).isEqualTo("20261123_001");
         assertThat(receipt.path("path").asText()).isEqualTo("db/egon-mp/V20261123_001__tianshu_metadata_bootstrap_receipt.sql");
@@ -196,7 +212,7 @@ class DdcTianshuDdlContractTest {
         assertThat(typedManifest.scripts().subList(typedManifest.startingIndex(null), typedManifest.scripts().size()))
                 .extracting(EgonColaDdlManifestBO.ScriptBO::version).containsExactly("20261018_001", "20261022_001",
                         "20261023_001", "20261028_001", "20261116_001", "20261117_001", "20261118_001",
-                        "20261119_001", "20261123_001", "20261202_001", "20261202_002");
+                        "20261119_001", "20261123_001", "20261202_001", "20261202_002", "20261202_003");
         JsonNode service = manifest.path("scripts").get(10);
         assertThat(service.path("version").asText()).isEqualTo("20261119_001");
         assertThat(service.path("path").asText()).isEqualTo("db/egon-mp/V20261119_001__tianshu_service_observation.sql");

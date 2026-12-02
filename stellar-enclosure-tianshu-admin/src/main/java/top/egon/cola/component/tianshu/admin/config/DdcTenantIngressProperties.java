@@ -25,31 +25,55 @@ import java.util.Set;
 public record DdcTenantIngressProperties(
         @NotBlank @Pattern(regexp = "[a-z0-9][a-z0-9-]{0,31}") String environment,
         Map<@NotBlank String, @Valid CallerBindingDTO> callers,
-        @NotNull @Positive @DefaultValue(DdcTenantIngressProperties.CONTROL_OWNER) Long controlOwnerIdentityTenantId) {
+        @NotNull @Positive @DefaultValue(DdcTenantIngressProperties.CONTROL_OWNER) Long controlOwnerIdentityTenantId,
+        Map<@NotBlank String, @Valid CallerBindingDTO> publisherCallers) {
     public static final String ON = "egon.cola.platform.tianquan.shoubing.tenant-ingress.enabled";
     public static final String CONTROL_OWNER = "119667689788309504";
     public static final String SNAPSHOT_SCOPE = "service:tenant-ingress:snapshot";
+    public static final String ROUTE_READ_SCOPE = "service:tenant-ingress:route-read";
+    public static final String ROUTE_REPORT_SCOPE = "service:tenant-ingress:route-report";
     public static final Set<String> LOCAL_APPS = Set.of("portal", "tianquan-jianshen", "yuheng", "tianshu", "tianquan-shoubing");
 
     @ConstructorBinding
     public DdcTenantIngressProperties {
         callers = callers == null ? Map.of() : Map.copyOf(callers);
+        publisherCallers = publisherCallers == null ? Map.of() : Map.copyOf(publisherCallers);
+        if (publisherCallers.values().stream().anyMatch(binding -> !binding.apps().equals(LOCAL_APPS))) {
+            throw new IllegalArgumentException("TIANSHU_TENANT_INGRESS_PUBLISHER_BINDING_INVALID");
+        }
     }
 
     public DdcTenantIngressProperties(String environment, Map<String, CallerBindingDTO> callers) {
-        this(environment, callers, Long.valueOf(CONTROL_OWNER));
+        this(environment, callers, Long.valueOf(CONTROL_OWNER), Map.of());
+    }
+
+    public DdcTenantIngressProperties(String environment, Map<String, CallerBindingDTO> callers,
+                                      Long controlOwnerIdentityTenantId) {
+        this(environment, callers, controlOwnerIdentityTenantId, Map.of());
     }
 
     public Optional<CallerBindingDTO> authorizedCaller(IdpAuthenticationToken token) {
+        return verifiedPrincipal(token, SNAPSHOT_SCOPE).flatMap(principal -> Optional.ofNullable(callers.get(principal.clientId()))
+                .filter(binding -> binding.matches(token, principal)));
+    }
+
+    public Optional<String> authorizedPublisher(IdpAuthenticationToken token, String scope) {
+        if (!ROUTE_READ_SCOPE.equals(scope) && !ROUTE_REPORT_SCOPE.equals(scope)) return Optional.empty();
+        return verifiedPrincipal(token, scope).filter(principal -> {
+            var binding = publisherCallers.get(principal.clientId());
+            return binding != null && binding.matches(token, principal);
+        }).map(ServiceIdentityPrincipal::clientId);
+    }
+
+    private Optional<ServiceIdentityPrincipal> verifiedPrincipal(IdpAuthenticationToken token, String scope) {
         if (!(token.getPrincipal() instanceof ServiceIdentityPrincipal principal)
                 || principal.scopeContext() != ServiceTokenContext.TENANT
                 || !controlOwnerIdentityTenantId.toString().equals(principal.tenantId()) || principal.resourceVersion() <= 0
-                || !principal.scopes().contains(SNAPSHOT_SCOPE) || !environment.equals(principal.sourceEnvironment())
-                || token.getAuthorities().stream().noneMatch(authority -> ("SCOPE_" + SNAPSHOT_SCOPE).equals(authority.getAuthority()))) {
+                || !principal.scopes().contains(scope) || !environment.equals(principal.sourceEnvironment())
+                || token.getAuthorities().stream().noneMatch(authority -> ("SCOPE_" + scope).equals(authority.getAuthority()))) {
             return Optional.empty();
         }
-        return Optional.ofNullable(callers.get(principal.clientId()))
-                .filter(binding -> binding.matches(token, principal));
+        return Optional.of(principal);
     }
 
     public record CallerBindingDTO(@NotNull URI issuer, @NotNull URI resourceUri, @NotBlank String appId,

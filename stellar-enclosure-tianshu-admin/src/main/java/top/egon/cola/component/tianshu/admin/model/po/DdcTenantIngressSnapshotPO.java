@@ -16,6 +16,8 @@ import top.egon.cola.component.common.mybatis.model.EgonModel;
 import top.egon.cola.component.common.mybatis.model.EgonColaModelValidationGroups.Insert;
 import top.egon.cola.component.common.mybatis.model.EgonColaModelValidationGroups.Persisted;
 
+import java.time.Instant;
+
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
@@ -46,4 +48,8 @@ public class DdcTenantIngressSnapshotPO extends EgonModel<DdcTenantIngressSnapsh
     @NotNull(groups = {Insert.class, Persisted.class})
     @Pattern(regexp = "PREPARED|SERVING|REVOKED", groups = {Insert.class, Persisted.class})
     private String state;
+    @TableField(insertStrategy = FieldStrategy.NEVER, updateStrategy = FieldStrategy.NEVER)
+    private Instant drainObservedAt;
+    @TableField(insertStrategy = FieldStrategy.NEVER, updateStrategy = FieldStrategy.NEVER)
+    private Instant retiredAt;
 }

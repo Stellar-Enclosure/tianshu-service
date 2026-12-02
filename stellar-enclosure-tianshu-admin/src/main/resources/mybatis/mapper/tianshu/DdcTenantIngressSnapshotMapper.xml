@@ -12,12 +12,13 @@
             <arg column="state" javaType="string"/>
             <arg column="digest" javaType="string"/>
             <arg column="material" javaType="string"/>
+            <arg column="retired" javaType="_boolean"/>
         </constructor>
     </resultMap>
 
     <select id="selectAuthorityBatch" resultMap="AuthorityRow" timeout="3" useCache="false">
         SELECT b.host, b.identity_tenant_id, s.revision, b.fence,
-               s.fence AS revision_fence, b.revoked, s.state, s.digest, s.material
+               s.fence AS revision_fence, b.revoked, s.state, s.digest, s.material, (s.retired_at IS NOT NULL) AS retired
         FROM ddc_tenant_ingress_snapshot s
         JOIN ddc_tenant_ingress_binding b ON b.tenant_id = s.tenant_id AND b.id = s.binding_id
         WHERE s.tenant_id = #{ownerTenantId} AND b.tenant_id = #{ownerTenantId}
@@ -26,7 +27,7 @@
           AND jsonb_exists_any(jsonb_path_query_array(CAST(s.material AS jsonb), '$.apps[*].appCode'),
               string_to_array(#{allowedApps}, ','))
           AND (
-              (b.revoked = false AND s.fence = b.fence AND s.state IN ('PREPARED', 'SERVING'))
+              (s.retired_at IS NULL AND b.revoked = false AND s.fence = b.fence AND s.state IN ('PREPARED', 'SERVING'))
               OR jsonb_exists(CAST(#{knownRevisions} AS jsonb), CONCAT(b.host, '/', s.revision))
           )
         ORDER BY b.host, s.revision

@@ -233,6 +233,7 @@ public class DdcTenantIngressProvisioningService {
                     || !Objects.equals(task.getConfigItemId(), item.getId()) || !Objects.equals(task.getConfigId(), item.getPublicId())
                     || !Objects.equals(task.getTargetVersion(), desired.revision()) || !Objects.equals(task.getAttemptCount(), desired.attempt())
                     || !List.of("PUBLISHING", "FAILED").contains(task.getStatus())
+                    || DdcTenantIngressRoutePublicationService.ROUTE_GATE.equals(task.getFailureStage())
                     || !(DdcTenantIngressChangedEvent.eventId(owner.getTenantId(), desired.changeId(), desired.attempt(), event.bindingCode()).equals(event.eventId())
                         || preparedEventId(owner.getTenantId(), desired.changeId(), desired.attempt(), event.bindingCode()).equals(event.eventId()))) return null;
             return action.apply(task, desired);

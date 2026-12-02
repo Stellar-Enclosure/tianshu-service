@@ -88,7 +88,7 @@ class DdcTenantIngressManagementPersistenceTest {
                     new PathMatchingResourcePatternResolver(), Clock.systemUTC(), Duration.ofSeconds(3), Duration.ofSeconds(20));
             var target = new EgonColaDdlTargetBO("tianshu_0", "public", EgonColaDdlTargetBO.RoleEnum.MASTER_DATA,
                     primary, manifest, fingerprint.get());
-            assertThat(ddl.run(List.of(target))).hasSize(11);
+            assertThat(ddl.run(List.of(target))).hasSize(12);
             DdcDatabaseReadyValidator.validateTianshuSchema(primary, fingerprint.get(), manifest);
         }
         config(db, OWNER.tenantId(), CONFIG, "test");

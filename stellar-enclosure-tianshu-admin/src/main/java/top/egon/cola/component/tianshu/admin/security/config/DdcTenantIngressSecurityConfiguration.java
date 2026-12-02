@@ -17,6 +17,7 @@ import org.springframework.security.web.context.NullSecurityContextRepository;
 import org.springframework.security.web.savedrequest.NullRequestCache;
 import top.egon.cola.component.tianshu.admin.config.DdcTenantIngressProperties;
 import top.egon.cola.component.tianshu.admin.controller.config.DdcTenantIngressLeaseController;
+import top.egon.cola.component.tianshu.admin.controller.config.DdcTenantIngressRoutePublicationController;
 import top.egon.cola.component.tianshu.admin.security.management.DdcAdminAuthenticationEntryPoint;
 import top.egon.cola.platform.tianquan.shoubing.starter.ingress.TenantIngressProperties;
 import top.egon.cola.platform.tianquan.shoubing.starter.ingress.TenantIngressRequestContextVO;
@@ -63,6 +64,37 @@ public class DdcTenantIngressSecurityConfiguration {
                     }
                     var caller = properties.authorizedCaller(token);
                     caller.ifPresent(binding -> request.setAttribute(DdcTenantIngressLeaseController.CALLER, binding));
+                    return new AuthorizationDecision(caller.isPresent());
+                }));
+        http.addFilterBefore(bearer, AnonymousAuthenticationFilter.class);
+        http.addFilterBefore(observations, IdpBearerAuthenticationFilter.class);
+        return http.build();
+    }
+
+    @Bean("ddcTenantIngressRoutePublicationSecurityFilterChain")
+    @Order(0)
+    SecurityFilterChain routePublicationSecurity(HttpSecurity http, DdcTenantIngressProperties properties,
+            @Qualifier("userAccessTokenVerifier") UserAccessTokenVerifier users,
+            @Qualifier("serviceAccessTokenVerifier") ServiceAccessTokenVerifier services,
+            @Qualifier("idpSecurityObservationFilter") IdpSecurityObservationFilter observations,
+            @Qualifier("jacksonObjectMapper") ObjectMapper mapper,
+            @Qualifier("ddcAdminAuthenticationEntryPoint") DdcAdminAuthenticationEntryPoint errors) throws Exception {
+        String readPath = DdcTenantIngressRoutePublicationController.RESOLVE;
+        String reportPath = DdcTenantIngressRoutePublicationController.REPORT;
+        var policy = new IdpEndpointAuthenticationPolicy(List.of(), List.of(readPath, reportPath), false);
+        var bearer = new IdpBearerAuthenticationFilter(users, services, policy, mapper);
+        http.securityMatcher(request -> readPath.equals(request.getRequestURI()) || reportPath.equals(request.getRequestURI()));
+        stateless(http).exceptionHandling(exception -> exception.authenticationEntryPoint(errors).accessDeniedHandler(errors))
+                .authorizeHttpRequests(authorize -> authorize.anyRequest().access((authentication, context) -> {
+                    var request = context.getRequest();
+                    if (request.getLocalPort() == TenantIngressProperties.PORT || !"POST".equals(request.getMethod())
+                            || !(authentication.get() instanceof IdpAuthenticationToken token) || !token.isAuthenticated()) {
+                        return new AuthorizationDecision(false);
+                    }
+                    String scope = readPath.equals(request.getRequestURI()) ? DdcTenantIngressProperties.ROUTE_READ_SCOPE
+                            : DdcTenantIngressProperties.ROUTE_REPORT_SCOPE;
+                    var caller = properties.authorizedPublisher(token, scope);
+                    caller.ifPresent(clientId -> request.setAttribute(DdcTenantIngressRoutePublicationController.CALLER, clientId));
                     return new AuthorizationDecision(caller.isPresent());
                 }));
         http.addFilterBefore(bearer, AnonymousAuthenticationFilter.class);

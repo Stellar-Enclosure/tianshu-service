@@ -348,7 +348,8 @@ public class DdcTenantIngressPublicationService {
             }
         }
         task.setPlatformEvidence(evidence("PROVISIONING")).setStatus(PUBLISHING).setAttemptCount(attempt)
-                .setFailureStage(null).setErrorMessage(null).setDispatchedAt(null).setCompletedAt(null).setUpdatedAt(now);
+                .setFailureStage(null).setErrorMessage(null).setDispatchedAt(null).setCompletedAt(null).setUpdatedAt(now)
+                .setAckCount(0).setFailedCount(0).setIgnoredCount(0).setTimeoutCount(0);
         recordAccepted(task, RETRY_METHOD, started);
         enqueue(owner, task, document, occurredAt);
         return task;

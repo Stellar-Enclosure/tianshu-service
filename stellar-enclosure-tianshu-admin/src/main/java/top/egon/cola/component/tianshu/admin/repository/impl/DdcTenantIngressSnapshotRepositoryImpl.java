@@ -19,6 +19,8 @@ import top.egon.cola.component.tianshu.admin.repository.DdcTenantIngressSnapshot
 
 import javax.sql.DataSource;
 import java.sql.SQLException;
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Set;
 
@@ -36,10 +38,10 @@ public class DdcTenantIngressSnapshotRepositoryImpl
     @Override
     public List<DdcTenantIngressLeaseRowBO> readPrimaryBatch(String environment, Set<String> allowedApps,
                                                              List<KnownRevisionBO> known, int maxRows) {
-        if (!TransactionSynchronizationManager.isActualTransactionActive()
-                || !TransactionSynchronizationManager.isCurrentTransactionReadOnly() || !isPhysicalPrimary()) {
+        if (!TransactionSynchronizationManager.isCurrentTransactionReadOnly()) {
             throw new IllegalStateException("TIANSHU_TENANT_INGRESS_PRIMARY_TRANSACTION_REQUIRED");
         }
+        primaryObservedAt();
         // One bound JSON object keeps the SQL shape constant for every supported batch size.
         var revisions = JsonNodeFactory.instance.objectNode();
         for (KnownRevisionBO revision : known) {
@@ -49,14 +51,19 @@ public class DdcTenantIngressSnapshotRepositoryImpl
                 String.join(",", allowedApps), revisions.toString(), maxRows);
     }
 
-    private boolean isPhysicalPrimary() {
-        // This fixed technical query probes the role on the same transaction-bound datasource.
-        // All tenant authority rows go through the guarded Mapper query.
+    @Override
+    public Instant primaryObservedAt() {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("TIANSHU_TENANT_INGRESS_PRIMARY_TRANSACTION_REQUIRED");
+        }
         var connection = DataSourceUtils.getConnection(dataSource);
         try (var statement = connection.createStatement()) {
             DataSourceUtils.applyTransactionTimeout(statement, dataSource);
-            try (var rows = statement.executeQuery("SELECT NOT pg_is_in_recovery()")) {
-                return rows.next() && rows.getBoolean(1);
+            try (var rows = statement.executeQuery("SELECT NOT pg_is_in_recovery(), clock_timestamp()")) {
+                if (!rows.next() || !rows.getBoolean(1)) {
+                    throw new IllegalStateException("TIANSHU_TENANT_INGRESS_PRIMARY_TRANSACTION_REQUIRED");
+                }
+                return rows.getObject(2, OffsetDateTime.class).toInstant();
             }
         } catch (SQLException failure) {
             throw new IllegalStateException("TIANSHU_TENANT_INGRESS_PRIMARY_UNAVAILABLE", failure);

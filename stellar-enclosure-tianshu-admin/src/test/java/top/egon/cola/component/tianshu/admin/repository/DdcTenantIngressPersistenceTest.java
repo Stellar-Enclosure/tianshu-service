@@ -31,7 +31,6 @@ import top.egon.cola.component.common.mybatis.ddl.EgonColaDdlTargetBO;
 import top.egon.cola.component.common.mybatis.ddl.EgonColaPostgreDdlRunner;
 import top.egon.cola.component.common.mybatis.model.EgonColaIdentifierGenerator;
 import top.egon.cola.component.tianshu.admin.config.DdcTenantIngressConfiguration;
-import top.egon.cola.component.tianshu.admin.config.DdcTenantIngressPersistenceGuard;
 import top.egon.cola.component.tianshu.admin.config.DdcTenantIngressProperties;
 import top.egon.cola.component.tianshu.admin.dao.DdcTenantIngressSnapshotMapper;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcTenantIngressLeaseRowBO;
@@ -179,17 +178,13 @@ class DdcTenantIngressPersistenceTest {
         try (var input = resource.getInputStream()) {
             complete = MAPPER.readValue(input, EgonColaDdlManifestBO.class);
         }
-        var phase2 = complete.scripts().stream()
-                .filter(script -> DdcTenantIngressPersistenceGuard.SCHEMA_VERSION.equals(script.version()))
-                .findFirst().orElseThrow();
-        var manifest = new EgonColaDdlManifestBO("tianshu", List.of(phase2), phase2.version());
         try (var validators = Validation.buildDefaultValidatorFactory()) {
             var ddl = new EgonColaPostgreDdlRunner(new ValidationUtils(validators.getValidator()),
                     new PathMatchingResourcePatternResolver(), Clock.systemUTC(), Duration.ofSeconds(3), Duration.ofSeconds(20));
             var target = new EgonColaDdlTargetBO("tianshu_0", "public", EgonColaDdlTargetBO.RoleEnum.MASTER_DATA,
-                    physical, manifest, fingerprint);
-            assertThat(ddl.run(List.of(target))).hasSize(1);
-            assertThat(ddl.run(List.of(target))).hasSize(1);
+                    physical, complete, fingerprint);
+            assertThat(ddl.run(List.of(target))).hasSize(12);
+            assertThat(ddl.run(List.of(target))).hasSize(12);
         }
     }
 
