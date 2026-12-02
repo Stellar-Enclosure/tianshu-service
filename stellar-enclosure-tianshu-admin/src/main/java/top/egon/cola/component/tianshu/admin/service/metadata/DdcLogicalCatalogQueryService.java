@@ -15,6 +15,7 @@ import top.egon.cola.component.tianshu.admin.model.bo.DdcBizBO;
 import top.egon.cola.component.tianshu.admin.model.convertor.DdcLogicalCatalogConverter;
 import top.egon.cola.component.tianshu.admin.repository.DdcAppRepository;
 import top.egon.cola.component.tianshu.admin.repository.DdcBizRepository;
+import top.egon.cola.component.tianshu.admin.security.ingress.DdcTenantIngressAccessPolicy;
 import top.egon.cola.component.tianshu.api.catalog.DdcLogicalCatalogContract;
 import top.egon.cola.component.tianshu.error.DdcErrorStatus;
 import top.egon.cola.component.tianshu.model.management.DdcManagementApp;
@@ -41,6 +42,9 @@ public class DdcLogicalCatalogQueryService {
     @NonNull
     @Qualifier("ddcLogicalCatalogConverterImpl")
     private final DdcLogicalCatalogConverter converter;
+    @NonNull
+    @Qualifier("ddcTenantIngressAccessPolicy")
+    private final DdcTenantIngressAccessPolicy ingressAccess;
 
     public Optional<DdcManagementBiz> findBusiness(
             @NotBlank @Size(max = DdcLogicalCatalogContract.MAX_ID_LENGTH) String id) {
@@ -54,7 +58,9 @@ public class DdcLogicalCatalogQueryService {
 
     public Optional<DdcManagementApp> findApplication(
             @NotBlank @Size(max = DdcLogicalCatalogContract.MAX_ID_LENGTH) String id) {
-        return applications.findByPublicId(id).map(application -> converter.toApplication(application,
+        return applications.findByPublicId(id).filter(application -> !DdcTenantIngressAccessPolicy.isReservedApp(
+                application.getBizCode(), application.getAppCode()) || ingressAccess.canRead())
+                .map(application -> converter.toApplication(application,
                 requireParent(application.getBizCode())));
     }
 
@@ -75,7 +81,11 @@ public class DdcLogicalCatalogQueryService {
             parents.put(bizCode, selected.get());
         }
         String selectedBizCode = bizCode;
-        return applications.list(bizCode, optionalKeyword(keyword), null).stream().map(application -> {
+        boolean includeReserved = ingressAccess.canRead();
+        return applications.list(bizCode, optionalKeyword(keyword), null).stream()
+                .filter(application -> includeReserved || !DdcTenantIngressAccessPolicy.isReservedApp(
+                        application.getBizCode(), application.getAppCode()))
+                .map(application -> {
             if (application.getBizCode() == null
                     || selectedBizCode != null && !selectedBizCode.equals(application.getBizCode())) {
                 throw inconsistent();

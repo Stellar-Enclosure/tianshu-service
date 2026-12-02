@@ -52,6 +52,8 @@ import top.egon.cola.component.tianshu.model.config.DdcConfigBaselineVO.RuleVO;
 import top.egon.cola.component.tianshu.model.config.DdcConfigBaselineVO.ReloadModeEnum;
 import top.egon.cola.component.tianshu.admin.service.publish.DdcConfigManifestFactory;
 import top.egon.cola.component.tianshu.admin.security.tenancy.DdcTenantContextDTO;
+import top.egon.cola.component.tianshu.admin.permission.DdcPermissionCodes;
+import top.egon.cola.component.tianshu.admin.security.ingress.DdcTenantIngressAccessPolicy;
 import top.egon.cola.component.tianshu.admin.security.tenancy.DdcTenantRegistry;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -99,9 +101,14 @@ public class DdcConfigService {
     @Qualifier("ddcConfigManifestFactory") private final DdcConfigManifestFactory manifests;
     @Qualifier("ddcConfigPublicationPolicyResolver") private final DdcConfigManifestFactory.PublicationPolicyResolver policies;
     @Qualifier("ddcTenantRegistry") private final DdcTenantRegistry tenants;
+    private final DdcTenantIngressAccessPolicy ingressAccess;
 
     @Transactional(readOnly = true)
     public DdcConfigPreviewVO preview(@Valid DdcConfigPreviewQuery query) {
+        ingressAccess.requireWriteDraft(query.getBizCode(), null, query.getEnv(), query.getAppCode(),
+                DEFAULT_RESOURCE_NAME, YAML_FORMAT);
+        ingressAccess.requireScope(DdcPermissionCodes.TENANT_INGRESS_READ,
+                query.getBizCode(), query.getEnv(), query.getAppCode(), DEFAULT_RESOURCE_NAME);
         var tenant = currentTenant();
         yamlValidator.validate(DEFAULT_RESOURCE_NAME, YAML_FORMAT, query.getContent());
         var requestedScope = new DdcConfigScopeVO(Long.toString(tenant.tenantId()), query.getBizCode(),
@@ -123,6 +130,8 @@ public class DdcConfigService {
             }
         }
         var item = getConfig(query.getConfigId());
+        ingressAccess.requireRead(item);
+        ingressAccess.requireWrite(item);
         if (!Objects.equals(item.getTenantId(), tenant.tenantId()) || !requestedScope.equals(scope(tenant, item))
                 || !Objects.equals(item.getCurrentVersion(), query.getExpectedVersion())) {
             throw new DdcAdminException("TIANSHU_CONFIG_PREVIEW_REVISION_MISMATCH");
@@ -205,6 +214,7 @@ public class DdcConfigService {
             saveOperation(saved, "TIANSHU_CONFIG_UPSERT", UPSERT_METHOD, startedAt);
             return itemConverter.toConfigVO(saved);
         }
+        ingressAccess.requireWrite(existing);
         if (Boolean.TRUE.equals(existing.getDeleted())) throw new DdcAdminException("deleted config resource cannot be reused");
         if (!Objects.equals(request.getResourceName(), existing.getResourceName())
                 || !Objects.equals(request.getFormat(), existing.getFormat())) {
@@ -229,6 +239,9 @@ public class DdcConfigService {
                 .resourceName(request.getResourceName()).content(request.getContent()).defaultValue(null)
                 .format(request.getFormat()).description(request.getDescription()).currentVersion(1L)
                 .publishedVersion(null).enabled(true).deleted(false).createdAt(now).updatedAt(now).build();
+        if (DdcTenantIngressAccessPolicy.isReservedDocument(command)) {
+            command.setNamespace(DdcTenantIngressAccessPolicy.NAMESPACE_CODE);
+        }
         DdcConfigItemBO saved = configItemRepository.insert(command);
         saveVersion(saved, null, saved.getContent(), ChangeType.CREATE, "create config", operator);
         return saved;
@@ -240,6 +253,7 @@ public class DdcConfigService {
         currentTenant();
         if (request == null) throw new DdcAdminException("config update request is required");
         DdcConfigItemBO item = getConfig(request.getId());
+        ingressAccess.requireWrite(item);
         yamlValidator.validate(item.getResourceName(), item.getFormat(), request.getContent());
         if (request.getCurrentVersion() != null && !Objects.equals(request.getCurrentVersion(), item.getCurrentVersion()))
             throw new DdcAdminException("config version changed");
@@ -257,6 +271,8 @@ public class DdcConfigService {
         long startedAt = System.nanoTime();
         currentTenant();
         DdcConfigItemBO item = getConfig(configPublicId);
+        DdcTenantIngressAccessPolicy.requireDeletable(item.getBizCode(), item.getEnv(), item.getAppCode(),
+                item.getResourceName());
         if (Boolean.TRUE.equals(item.getDeleted())) return config(item);
         return delete(item, operator, reason, DELETE_BY_ID_METHOD, startedAt);
     }
@@ -266,8 +282,11 @@ public class DdcConfigService {
             String operator, String reason) {
         long startedAt = System.nanoTime();
         currentTenant();
+        DdcTenantIngressAccessPolicy.requireDeletable(bizCode, env, appCode, DEFAULT_RESOURCE_NAME);
         DdcConfigItemBO item = findScopeConfig(bizCode, env, appCode).orElse(null);
         if (item == null) return null;
+        DdcTenantIngressAccessPolicy.requireDeletable(item.getBizCode(), item.getEnv(), item.getAppCode(),
+                item.getResourceName());
         if (Boolean.TRUE.equals(item.getDeleted())) return config(item);
         if (expectedVersion == null || !Objects.equals(expectedVersion, item.getCurrentVersion()))
             throw new DdcAdminException("config version changed");
@@ -289,6 +308,7 @@ public class DdcConfigService {
         long startedAt = System.nanoTime();
         var tenant = currentTenant();
         DdcConfigItemBO item = getConfig(request.getConfigId());
+        ingressAccess.requireWrite(item);
         DdcConfigVersionBO target = versionRepository.findByConfigIdAndVersion(request.getConfigId(), request.getVersion())
                 .orElseThrow(() -> new DdcAdminException("config version not found"));
         var fixed = manifests.materialize(target, scope(tenant, item)).baseline();
@@ -312,24 +332,33 @@ public class DdcConfigService {
 
     public List<DdcConfigVO> list(@Valid DdcConfigQueryRequest request) {
         DdcConfigQueryRequest query = request == null ? new DdcConfigQueryRequest() : request;
-        return configItemRepository.search(optional(query.getBizCode()), optional(query.getNamespaceCode()),
-                        optional(query.getEnv()), optional(query.getAppCode()), null, query.isIncludeDeleted())
+        return configItemRepository.searchVisible(optional(query.getBizCode()), optional(query.getNamespaceCode()),
+                        optional(query.getEnv()), optional(query.getAppCode()), null, query.isIncludeDeleted(),
+                        ingressAccess.excludedScope())
                 .stream().map(this::config).toList();
     }
 
     public DdcPageResult<DdcConfigVO> page(@Valid DdcConfigQueryRequest request, PageQuery pageQuery) {
         DdcConfigQueryRequest query = request == null ? new DdcConfigQueryRequest() : request;
-        DdcPageResult<DdcConfigItemBO> page = configItemRepository.search(optional(query.getBizCode()),
+        DdcPageResult<DdcConfigItemBO> page = configItemRepository.searchVisible(optional(query.getBizCode()),
                 optional(query.getNamespaceCode()), optional(query.getEnv()), optional(query.getAppCode()), null,
-                query.isIncludeDeleted(), pageQuery);
+                query.isIncludeDeleted(), pageQuery, ingressAccess.excludedScope());
         return DdcPageResult.<DdcConfigVO>builder().records(page.getRecords().stream().map(this::config).toList())
                 .total(page.getTotal()).pageNo(page.getPageNo()).pageSize(page.getPageSize()).build();
     }
 
-    public DdcConfigVO get(String configPublicId) { return config(getConfig(configPublicId)); }
+    public DdcConfigVO get(String configPublicId) {
+        DdcConfigItemBO item = getConfig(configPublicId);
+        ingressAccess.requireRead(item);
+        return config(item);
+    }
 
     public Optional<DdcConfigVO> find(String bizCode, String env, String appCode) {
-        return findScopeConfig(bizCode, env, appCode).map(this::config);
+        ingressAccess.requireScope(DdcPermissionCodes.TENANT_INGRESS_READ, bizCode, env, appCode, DEFAULT_RESOURCE_NAME);
+        return findScopeConfig(bizCode, env, appCode).map(item -> {
+            ingressAccess.requireRead(item);
+            return config(item);
+        });
     }
 
     public List<DdcConfigValue> pull(String bizCode, String env, String appCode) {
@@ -338,7 +367,11 @@ public class DdcConfigService {
 
     public List<DdcConfigValue> pull(String bizCode, String env, String appCode, String resourceName,
             Long targetVersion) {
+        if (DdcTenantIngressAccessPolicy.isReservedDocument(bizCode, env, appCode, DEFAULT_RESOURCE_NAME)) {
+            return List.of();
+        }
         return findScopeConfig(bizCode, env, appCode)
+                .filter(item -> !DdcTenantIngressAccessPolicy.isReservedDocument(item))
                 .flatMap(item -> requestedVersion(item, resourceName, targetVersion))
                 .filter(this::isRuntimeValue).map(this::toConfigValue).map(List::of).orElseGet(List::of);
     }
@@ -360,16 +393,30 @@ public class DdcConfigService {
     }
 
     public List<DdcConfigVersionVO> versions(String configPublicId) {
+        if (!canLoadHistory(configPublicId)) {
+            return List.of();
+        }
         return versionRepository.findByConfigIdOrderByVersionDesc(configPublicId).stream()
                 .map(versionConverter::toVersionVO).toList();
     }
 
     public DdcPageResult<DdcConfigVersionVO> pageVersions(String configPublicId, PageQuery pageQuery) {
+        if (!canLoadHistory(configPublicId)) {
+            PageQuery requestedPage = pageQuery == null ? PageQuery.defaultPage() : pageQuery;
+            return DdcPageResult.<DdcConfigVersionVO>builder().records(List.of()).total(0)
+                    .pageNo(requestedPage.pageNo()).pageSize(requestedPage.pageSize()).build();
+        }
         DdcPageResult<DdcConfigVersionBO> page = versionRepository
                 .findByConfigIdOrderByVersionDescIdDesc(configPublicId, pageQuery);
         return DdcPageResult.<DdcConfigVersionVO>builder()
                 .records(page.getRecords().stream().map(versionConverter::toVersionVO).toList())
                 .total(page.getTotal()).pageNo(page.getPageNo()).pageSize(page.getPageSize()).build();
+    }
+
+    private boolean canLoadHistory(String configPublicId) {
+        var item = configItemRepository.findByPublicId(configPublicId);
+        item.ifPresent(ingressAccess::requireRead);
+        return item.isPresent();
     }
 
     private DdcConfigItemBO getConfig(String configPublicId) {
@@ -461,6 +508,8 @@ public class DdcConfigService {
         requireText(request.getEnv(), "env");
         requireText(request.getResourceName(), "resourceName");
         requireText(request.getFormat(), "format");
+        ingressAccess.requireWriteDraft(request.getBizCode(), request.getNamespaceCode(), request.getEnv(),
+                request.getAppCode(), request.getResourceName(), request.getFormat());
         if (!SUPPORTED_RESOURCE_NAMES.contains(request.getResourceName()))
             throw new DdcAdminException("resourceName must be application.yml or application.yaml");
         try {

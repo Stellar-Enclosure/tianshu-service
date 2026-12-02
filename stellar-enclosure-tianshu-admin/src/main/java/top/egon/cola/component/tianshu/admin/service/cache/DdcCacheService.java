@@ -2,6 +2,7 @@ package top.egon.cola.component.tianshu.admin.service.cache;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import top.egon.cola.component.common.core.pojo.PageQuery;
@@ -14,6 +15,7 @@ import top.egon.cola.component.tianshu.admin.model.vo.DdcPageResult;
 import top.egon.cola.component.tianshu.admin.repository.DdcConfigItemRepository;
 import top.egon.cola.component.tianshu.admin.repository.DdcConfigVersionRepository;
 import top.egon.cola.component.tianshu.admin.repository.DdcRedisRepository;
+import top.egon.cola.component.tianshu.admin.security.ingress.DdcTenantIngressAccessPolicy;
 
 import java.util.List;
 import java.util.Objects;
@@ -21,7 +23,7 @@ import java.util.Optional;
 
 @Slf4j
 @Service("ddcCacheService")
-@RequiredArgsConstructor
+@RequiredArgsConstructor(onConstructor_ = @Autowired)
 public class DdcCacheService {
 
     @Qualifier("ddcConfigItemRepository") private final DdcConfigItemRepository configItemRepository;
@@ -29,6 +31,7 @@ public class DdcCacheService {
     @Qualifier("ddcRedisRepository") private final DdcRedisRepository redisRepository;
 
     public int rebuild(String bizCode, String env, String appCode) {
+        requireRuntimeScope(bizCode, env, appCode);
         List<DdcConfigItemBO> items = configItemRepository.findByBizCodeAndEnvAndAppCode(bizCode, env, appCode);
         List<DdcConfigVersionBO> published = items.stream().map(this::publishedVersion)
                 .flatMap(Optional::stream).filter(this::isRuntimeValue).toList();
@@ -38,17 +41,26 @@ public class DdcCacheService {
     }
 
     public List<DdcCacheCheckRow> check(String bizCode, String env, String appCode) {
+        requireRuntimeScope(bizCode, env, appCode);
         return configItemRepository.findByBizCodeAndEnvAndAppCode(bizCode, env, appCode).stream()
                 .map(this::publishedVersion).flatMap(Optional::stream).filter(this::isRuntimeValue)
                 .map(version -> checkVersion(bizCode, env, appCode, version)).toList();
     }
 
     public DdcPageResult<DdcCacheCheckRow> page(String bizCode, String env, String appCode, PageQuery pageQuery) {
+        requireRuntimeScope(bizCode, env, appCode);
         DdcPageResult<DdcConfigVersionBO> page = versionRepository.findPublishedRuntimeVersions(
                 bizCode, env, appCode, ChangeType.DELETE.name(), pageQuery);
         return DdcPageResult.<DdcCacheCheckRow>builder()
                 .records(page.getRecords().stream().map(version -> checkVersion(bizCode, env, appCode, version)).toList())
                 .total(page.getTotal()).pageNo(page.getPageNo()).pageSize(page.getPageSize()).build();
+    }
+
+    private static void requireRuntimeScope(String bizCode, String env, String appCode) {
+        if (DdcTenantIngressAccessPolicy.isReservedDocument(bizCode, env, appCode,
+                DdcTenantIngressAccessPolicy.RESOURCE_NAME)) {
+            throw new DdcTenantIngressAccessPolicy.Forbidden();
+        }
     }
 
     private DdcCacheCheckRow checkVersion(String bizCode, String env, String appCode, DdcConfigVersionBO version) {

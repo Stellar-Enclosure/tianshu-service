@@ -76,6 +76,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static top.egon.cola.component.tianshu.admin.repository.DdcConfigWorkloadObservationRepository.AcceptanceEnum.*;
+import static top.egon.cola.component.tianshu.admin.security.ingress.DdcTenantIngressScopeTestFixture.controlScopePolicy;
 
 class DdcServiceObservationRepositoryTest {
     private static final Instant NOW = Instant.parse("2026-11-19T12:00:00Z");
@@ -358,7 +359,8 @@ class DdcServiceObservationRepositoryTest {
                         var facade = new DdcManagementFacade(mock(DdcConfigService.class), mock(DdcPublishService.class),
                                 mock(DdcPublishTaskRepository.class), mock(DdcPublishAckRepository.class), scopeGate(),
                                 mock(DdcNamespaceEnvAppBindingService.class), mock(DdcBizService.class), mock(DdcAppService.class),
-                                inventory, readerRepository, reader.getBean(DdcTenantRegistry.class), clock);
+                                inventory, readerRepository, reader.getBean(DdcTenantRegistry.class), clock,
+                                controlScopePolicy(reader.getBean(DdcTenantRegistry.class)));
                         var mvc = MockMvcBuilders.standaloneSetup(new DdcRegistryAdminController(facade,
                                 new DdcRegistryAdminPageService(facade))).build();
                         try (var trusted = reader.getBean(DdcTenantContextExecutor.class).bind(TENANT);

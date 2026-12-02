@@ -11,6 +11,7 @@ import top.egon.cola.component.common.mybatis.extension.EgonColaMapper;
 import top.egon.cola.component.common.mybatis.model.EgonColaModelValidationGroups;
 import top.egon.cola.component.tianshu.admin.model.po.DdcPublishTaskPO;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcPublishTaskBO;
+import top.egon.cola.component.tianshu.admin.model.vo.DdcTenantIngressScopeVO;
 
 import java.io.Serializable;
 import java.time.LocalDateTime;
@@ -54,13 +55,16 @@ public interface DdcPublishTaskMapper extends EgonColaMapper<DdcPublishTaskPO> {
     int resetNativeForRetry(@Param("tenantId") @NotNull @Positive Long tenantId,
             @Param("task") @NotNull DdcPublishTaskBO task, @Param("operator") String operator,
             @Param("changedAt") @NotNull LocalDateTime changedAt, @Param("actor") String actor, @Param("now") Instant now);
-    List<DdcPublishTaskPO> selectAll(@Param("tenantId") Long tenantId);
+    List<DdcPublishTaskPO> selectAll(@Param("tenantId") Long tenantId,
+            @Param("excludedScope") DdcTenantIngressScopeVO excludedScope);
     List<DdcPublishTaskPO> selectSearch(@Param("tenantId") Long tenantId, @Param("bizCode") String bizCode,
             @Param("env") String env, @Param("appCode") String appCode, @Param("status") String status,
-            @Param("changeId") String changeId, @Param("offset") long offset, @Param("limit") int limit);
+            @Param("changeId") String changeId, @Param("offset") long offset, @Param("limit") int limit,
+            @Param("excludedScope") DdcTenantIngressScopeVO excludedScope);
     long countSearch(@Param("tenantId") Long tenantId, @Param("bizCode") String bizCode,
             @Param("env") String env, @Param("appCode") String appCode, @Param("status") String status,
-            @Param("changeId") String changeId);
+            @Param("changeId") String changeId,
+            @Param("excludedScope") DdcTenantIngressScopeVO excludedScope);
 
     DdcPublishTaskPO selectFirstByScopeAndResourceAndStatusIn(@Param("tenantId") Long tenantId,
             @Param("bizCode") String bizCode, @Param("env") String env, @Param("appCode") String appCode,

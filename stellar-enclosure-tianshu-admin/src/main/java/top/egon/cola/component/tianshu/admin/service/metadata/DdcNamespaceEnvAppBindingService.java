@@ -2,6 +2,7 @@ package top.egon.cola.component.tianshu.admin.service.metadata;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,6 +20,7 @@ import top.egon.cola.component.tianshu.admin.repository.DdcAppRepository;
 import top.egon.cola.component.tianshu.admin.repository.DdcEnvRepository;
 import top.egon.cola.component.tianshu.admin.repository.DdcNamespaceEnvAppBindingRepository;
 import top.egon.cola.component.tianshu.admin.repository.DdcNamespaceRepository;
+import top.egon.cola.component.tianshu.admin.security.ingress.DdcTenantIngressAccessPolicy;
 import top.egon.cola.component.tianshu.error.DdcErrorStatus;
 
 import java.time.LocalDateTime;
@@ -27,7 +29,7 @@ import java.util.List;
 
 @Slf4j
 @Service("ddcNamespaceEnvAppBindingService")
-@RequiredArgsConstructor
+@RequiredArgsConstructor(onConstructor_ = @Autowired)
 public class DdcNamespaceEnvAppBindingService {
     @Qualifier("ddcNamespaceEnvAppBindingRepository") private final DdcNamespaceEnvAppBindingRepository bindingRepository;
     @Qualifier("ddcNamespaceRepository") private final DdcNamespaceRepository namespaceRepository;
@@ -35,16 +37,18 @@ public class DdcNamespaceEnvAppBindingService {
     @Qualifier("ddcEnvRepository") private final DdcEnvRepository envRepository;
     @Qualifier("ddcNamespaceEnvAppBindingResultConverterImpl")
     private final DdcNamespaceEnvAppBindingResultConverter resultConverter;
+    private final DdcTenantIngressAccessPolicy ingressAccess;
 
     public List<DdcNamespaceEnvAppBindingVO> list(String bizCode, String namespaceCode, String env, String appCode) {
-        return bindingRepository.findAll(optional(bizCode), optional(namespaceCode), optional(env), optional(appCode))
+        return bindingRepository.findAllVisible(optional(bizCode), optional(namespaceCode), optional(env),
+                        optional(appCode), ingressAccess.excludedScope())
                 .stream().map(this::toVO).toList();
     }
 
     public DdcPageResult<DdcNamespaceEnvAppBindingVO> page(String bizCode, String namespaceCode, String env,
             String appCode, PageQuery pageQuery) {
-        DdcPageResult<DdcNamespaceEnvAppBindingBO> page = bindingRepository.search(optional(bizCode),
-                optional(namespaceCode), optional(env), optional(appCode), pageQuery);
+        DdcPageResult<DdcNamespaceEnvAppBindingBO> page = bindingRepository.searchVisible(optional(bizCode),
+                optional(namespaceCode), optional(env), optional(appCode), pageQuery, ingressAccess.excludedScope());
         return DdcPageResult.<DdcNamespaceEnvAppBindingVO>builder()
                 .records(page.getRecords().stream().map(this::toVO).toList()).total(page.getTotal())
                 .pageNo(page.getPageNo()).pageSize(page.getPageSize()).build();
@@ -52,6 +56,7 @@ public class DdcNamespaceEnvAppBindingService {
 
     @Transactional
     public DdcNamespaceEnvAppBindingVO create(DdcNamespaceEnvAppBindingRequest request) {
+        requireMutableTarget(request);
         DdcNamespaceBO namespace = requireNamespace(request);
         DdcAppBO app = requireApp(request);
         String envCode = requireEnv(request.env());
@@ -69,6 +74,7 @@ public class DdcNamespaceEnvAppBindingService {
     @Transactional
     public DdcNamespaceEnvAppBindingVO update(String publicId, DdcNamespaceEnvAppBindingRequest request) {
         DdcNamespaceEnvAppBindingBO binding = require(publicId);
+        requireMutableTarget(request);
         DdcNamespaceBO namespace = requireNamespace(request);
         DdcAppBO app = requireApp(request);
         String envCode = requireEnv(request.env());
@@ -87,21 +93,37 @@ public class DdcNamespaceEnvAppBindingService {
     public void delete(String publicId) { bindingRepository.delete(require(publicId)); }
 
     public List<DdcAppBO> visibleApps(String bizCode, String namespaceCode, String env) {
+        if (!canViewNamespace(bizCode, namespaceCode)) return List.of();
         DdcNamespaceBO namespace = namespaceRepository.findByBizCodeAndNamespaceCode(bizCode, namespaceCode)
                 .orElse(null);
         if (namespace == null) return List.of();
         List<Long> appIds = bindingRepository.findByNamespaceIdAndEnvCodeAndEnabledTrue(namespace.getId(), env)
                 .stream().map(DdcNamespaceEnvAppBindingBO::getAppId).distinct().toList();
+        boolean includeReserved = ingressAccess.canRead();
         return appRepository.findAllByIdIn(appIds).stream().filter(app -> bizCode.equals(app.getBizCode()))
+                .filter(app -> includeReserved || !DdcTenantIngressAccessPolicy.isReservedApp(app.getBizCode(), app.getAppCode()))
                 .sorted(Comparator.comparing(DdcAppBO::getAppCode)).toList();
     }
 
     public List<String> visibleEnvCodes(String bizCode, String namespaceCode) {
+        if (!canViewNamespace(bizCode, namespaceCode)) return List.of();
         DdcNamespaceBO namespace = namespaceRepository.findByBizCodeAndNamespaceCode(bizCode, namespaceCode)
                 .orElse(null);
         if (namespace == null) return List.of();
+        boolean includeReserved = ingressAccess.canRead();
         return bindingRepository.findByNamespaceIdAndEnabledTrue(namespace.getId()).stream()
+                .filter(binding -> includeReserved || !DdcTenantIngressAccessPolicy.isReservedApp(
+                        binding.getBizCode(), binding.getAppCode()))
                 .map(DdcNamespaceEnvAppBindingBO::getEnvCode).distinct().sorted().toList();
+    }
+
+    boolean canViewNamespace(String bizCode, String namespaceCode) {
+        return !DdcTenantIngressAccessPolicy.isReservedNamespace(bizCode, namespaceCode) || ingressAccess.canRead();
+    }
+
+    private void requireMutableTarget(DdcNamespaceEnvAppBindingRequest request) {
+        DdcTenantIngressAccessPolicy.requireMutableMetadata(required(request.bizCode()),
+                required(request.namespaceCode()), required(request.appCode()));
     }
 
     private DdcNamespaceBO requireNamespace(DdcNamespaceEnvAppBindingRequest request) {
@@ -118,8 +140,11 @@ public class DdcNamespaceEnvAppBindingService {
         return value;
     }
     private DdcNamespaceEnvAppBindingBO require(String publicId) {
-        return bindingRepository.findByPublicId(publicId)
+        DdcNamespaceEnvAppBindingBO binding = bindingRepository.findByPublicId(publicId)
                 .orElseThrow(() -> new CommonException(DdcErrorStatus.NAMESPACE_BINDING_NOT_FOUND));
+        DdcTenantIngressAccessPolicy.requireMutableMetadata(binding.getBizCode(), binding.getNamespaceCode(),
+                binding.getAppCode());
+        return binding;
     }
     private DdcNamespaceEnvAppBindingVO toVO(DdcNamespaceEnvAppBindingBO binding) {
         DdcNamespaceEnvAppBindingResult result = resultConverter.toTarget(binding);

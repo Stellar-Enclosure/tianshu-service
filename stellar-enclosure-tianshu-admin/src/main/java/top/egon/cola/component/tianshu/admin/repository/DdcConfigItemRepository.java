@@ -9,6 +9,7 @@ import top.egon.cola.component.common.core.pojo.PageQuery;
 import top.egon.cola.component.common.mybatis.model.EgonColaModelValidationGroups;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcConfigItemBO;
 import top.egon.cola.component.tianshu.admin.model.vo.DdcPageResult;
+import top.egon.cola.component.tianshu.admin.model.vo.DdcTenantIngressScopeVO;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -48,10 +49,18 @@ public interface DdcConfigItemRepository {
     @Validated(EgonColaModelValidationGroups.Query.class)
     List<DdcConfigItemBO> search(String bizCode, String namespaceCode, String env, String appCode,
             String resourceName, boolean includeDeleted);
+    @Validated(EgonColaModelValidationGroups.Query.class)
+    List<DdcConfigItemBO> searchVisible(String bizCode, String namespaceCode, String env, String appCode,
+            String resourceName, boolean includeDeleted,
+            DdcTenantIngressScopeVO excludedScope);
 
     @Validated(EgonColaModelValidationGroups.Query.class)
     DdcPageResult<DdcConfigItemBO> search(String bizCode, String namespaceCode, String env, String appCode,
             String resourceName, boolean includeDeleted, PageQuery pageQuery);
+    @Validated(EgonColaModelValidationGroups.Query.class)
+    DdcPageResult<DdcConfigItemBO> searchVisible(String bizCode, String namespaceCode, String env, String appCode,
+            String resourceName, boolean includeDeleted, PageQuery pageQuery,
+            DdcTenantIngressScopeVO excludedScope);
 
     @Validated(EgonColaModelValidationGroups.Insert.class)
     DdcConfigItemBO insert(@Valid @NotNull(groups = EgonColaModelValidationGroups.Insert.class) DdcConfigItemBO command);

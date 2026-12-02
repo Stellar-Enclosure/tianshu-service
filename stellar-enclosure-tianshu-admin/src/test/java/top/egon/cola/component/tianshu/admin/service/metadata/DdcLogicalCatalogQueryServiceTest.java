@@ -1,5 +1,6 @@
 package top.egon.cola.component.tianshu.admin.service.metadata;
 
+import top.egon.cola.component.tianshu.admin.security.ingress.DdcTenantIngressAccessPolicy;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Validation;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,6 +37,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static top.egon.cola.component.tianshu.admin.security.ingress.DdcTenantIngressScopeTestFixture.controlScopePolicy;
 
 @ExtendWith(MockitoExtension.class)
 class DdcLogicalCatalogQueryServiceTest {
@@ -50,7 +52,7 @@ class DdcLogicalCatalogQueryServiceTest {
     @BeforeEach
     void setUp() {
         service = new DdcLogicalCatalogQueryService(businesses, applications,
-                Mappers.getMapper(DdcLogicalCatalogConverter.class));
+                Mappers.getMapper(DdcLogicalCatalogConverter.class), controlScopePolicy());
     }
 
     @Test
@@ -174,11 +176,11 @@ class DdcLogicalCatalogQueryServiceTest {
             verifyNoInteractions(businesses, applications);
         }
         var constructor = DdcLogicalCatalogQueryService.class.getConstructor(
-                DdcBizRepository.class, DdcAppRepository.class, DdcLogicalCatalogConverter.class);
+                DdcBizRepository.class, DdcAppRepository.class, DdcLogicalCatalogConverter.class, DdcTenantIngressAccessPolicy.class);
         assertThat(constructor.isAnnotationPresent(Autowired.class)).isTrue();
         assertThat(List.of(constructor.getParameters()).stream().map(parameter ->
                 parameter.getAnnotation(Qualifier.class).value()).toList()).containsExactly(
-                "ddcBizRepository", "ddcAppRepository", "ddcLogicalCatalogConverterImpl");
+                "ddcBizRepository", "ddcAppRepository", "ddcLogicalCatalogConverterImpl", "ddcTenantIngressAccessPolicy");
         assertThat(DdcLogicalCatalogQueryService.class.getAnnotation(Service.class).value())
                 .isEqualTo("ddcLogicalCatalogQueryService");
     }

@@ -11,6 +11,7 @@ import top.egon.cola.component.common.mybatis.business.EgonColaTenantIdProvider;
 import top.egon.cola.component.common.mybatis.extension.EgonColaMapper;
 import top.egon.cola.component.common.mybatis.model.EgonColaModelValidationGroups;
 import top.egon.cola.component.tianshu.admin.model.po.DdcConfigItemPO;
+import top.egon.cola.component.tianshu.admin.model.vo.DdcTenantIngressScopeVO;
 
 import java.io.Serializable;
 import java.util.ArrayList;
@@ -70,17 +71,20 @@ public interface DdcConfigItemMapper extends EgonColaMapper<DdcConfigItemPO> {
     List<DdcConfigItemPO> selectSearch(@Param("tenantId") Long tenantId, @Param("bizCode") String bizCode,
             @Param("namespaceCode") String namespaceCode, @Param("env") String env,
             @Param("appCode") String appCode, @Param("resourceName") String resourceName,
-            @Param("includeDeleted") boolean includeDeleted);
+            @Param("includeDeleted") boolean includeDeleted,
+            @Param("excludedScope") DdcTenantIngressScopeVO excludedScope);
 
     List<DdcConfigItemPO> selectPage(@Param("tenantId") Long tenantId, @Param("bizCode") String bizCode,
             @Param("namespaceCode") String namespaceCode, @Param("env") String env,
             @Param("appCode") String appCode, @Param("resourceName") String resourceName,
             @Param("includeDeleted") boolean includeDeleted,
             @Param("offset") @Min(value = 0, groups = EgonColaModelValidationGroups.Query.class) long offset,
-            @Param("limit") @Min(value = 1, groups = EgonColaModelValidationGroups.Query.class) int limit);
+            @Param("limit") @Min(value = 1, groups = EgonColaModelValidationGroups.Query.class) int limit,
+            @Param("excludedScope") DdcTenantIngressScopeVO excludedScope);
 
     long countPage(@Param("tenantId") Long tenantId, @Param("bizCode") String bizCode,
             @Param("namespaceCode") String namespaceCode, @Param("env") String env,
             @Param("appCode") String appCode, @Param("resourceName") String resourceName,
-            @Param("includeDeleted") boolean includeDeleted);
+            @Param("includeDeleted") boolean includeDeleted,
+            @Param("excludedScope") DdcTenantIngressScopeVO excludedScope);
 }

@@ -6,6 +6,7 @@ import org.springframework.validation.annotation.Validated;
 import top.egon.cola.component.common.mybatis.business.EgonColaTenantIdProvider;
 import top.egon.cola.component.common.mybatis.extension.EgonColaMapper;
 import top.egon.cola.component.tianshu.admin.model.po.DdcNamespacePO;
+import top.egon.cola.component.tianshu.admin.model.vo.DdcTenantIngressScopeVO;
 
 import java.util.List;
 import java.util.ArrayList;
@@ -45,7 +46,9 @@ public interface DdcNamespaceMapper extends EgonColaMapper<DdcNamespacePO> {
     List<DdcNamespacePO> selectList(@Param("tenantId") Long tenantId, @Param("bizCode") String bizCode,
             @Param("namespaceKeyword") String namespaceKeyword, @Param("namespaceCodeKeyword") String namespaceCodeKeyword);
     List<DdcNamespacePO> selectPage(@Param("tenantId") Long tenantId, @Param("bizCode") String bizCode,
-            @Param("keyword") String keyword, @Param("offset") long offset, @Param("limit") int limit);
+            @Param("keyword") String keyword, @Param("offset") long offset, @Param("limit") int limit,
+            @Param("excludedScope") DdcTenantIngressScopeVO excludedScope);
     long countPage(@Param("tenantId") Long tenantId, @Param("bizCode") String bizCode,
-            @Param("keyword") String keyword);
+            @Param("keyword") String keyword,
+            @Param("excludedScope") DdcTenantIngressScopeVO excludedScope);
 }

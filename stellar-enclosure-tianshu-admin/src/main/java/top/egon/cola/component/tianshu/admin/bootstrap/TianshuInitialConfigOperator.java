@@ -49,6 +49,7 @@ import top.egon.cola.component.tianshu.admin.model.dto.*;
 import top.egon.cola.component.tianshu.admin.outbox.DdcOperationLogOutboxAdapter;
 import top.egon.cola.component.tianshu.admin.repository.*;
 import top.egon.cola.component.tianshu.admin.repository.impl.*;
+import top.egon.cola.component.tianshu.admin.security.ingress.DdcTenantIngressAccessPolicy;
 import top.egon.cola.component.tianshu.admin.security.tenancy.*;
 import top.egon.cola.component.tianshu.admin.service.config.DdcConfigService;
 import top.egon.cola.component.tianshu.admin.service.notification.DdcConfigDispatchDeliveryHandler;
@@ -391,7 +392,8 @@ public final class TianshuInitialConfigOperator {
             EgonOperationLogAutoConfiguration.class})
     @EnableConfigurationProperties({DdcAdminProperties.class, DdcTenantAdminProperties.class})
     @MapperScan(basePackageClasses = DdcConfigItemMapper.class, lazyInitialization = "true")
-    @Import({DdcTenantRegistry.class, DdcTenantContextExecutor.class, DdcConfigPublicationPolicyConfiguration.class,
+    @Import({DdcTenantRegistry.class, DdcTenantContextExecutor.class, DdcTenantIngressAccessPolicy.class,
+            DdcConfigPublicationPolicyConfiguration.class,
             DdcConfigDeliveryPersistenceConfiguration.class, DdcDatabaseReadyValidator.class,
             DdcOutboxConfiguration.class,
             DdcOperationLogOutboxAdapter.ProducerConfiguration.class,

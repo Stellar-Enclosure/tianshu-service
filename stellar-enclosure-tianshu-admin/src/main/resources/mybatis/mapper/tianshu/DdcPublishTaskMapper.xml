@@ -97,9 +97,19 @@
             updated_at = #{changedAt}, version = version + 1, update_user_id = #{actor}, update_time = #{now}
         WHERE <include refid="NativeTaskFence"/> AND status IN ('PENDING', 'PUBLISHING', 'FAILED')
     </update>
+    <sql id="ControlledScopeExclusion">
+        <if test="excludedScope != null">
+            AND NOT (t.biz_code IS NOT DISTINCT FROM #{excludedScope.bizCode}
+                     AND t.env IS NOT DISTINCT FROM #{excludedScope.env}
+                     AND t.app_code IS NOT DISTINCT FROM #{excludedScope.appCode}
+                     AND t.config_key IS NOT DISTINCT FROM #{excludedScope.resourceName})
+        </if>
+    </sql>
     <select id="selectAll" resultMap="DdcPublishTaskPOResultMap">
         SELECT <include refid="Columns"/> <include refid="TaskJoin"/>
-        WHERE t.tenant_id = #{tenantId} AND t.deleted_at IS NULL ORDER BY t.id
+        WHERE t.tenant_id = #{tenantId} AND t.deleted_at IS NULL
+        <include refid="ControlledScopeExclusion"/>
+        ORDER BY t.id
     </select>
     <sql id="SearchWhere">
         t.tenant_id = #{tenantId} AND t.deleted_at IS NULL
@@ -108,6 +118,7 @@
         <if test="appCode != null and appCode != ''">AND t.app_code = #{appCode}</if>
         <if test="status != null and status != ''">AND t.status = #{status}</if>
         <if test="changeId != null and changeId != ''">AND lower(t.change_id) LIKE lower(concat('%', #{changeId}, '%'))</if>
+        <include refid="ControlledScopeExclusion"/>
     </sql>
     <select id="selectSearch" resultMap="DdcPublishTaskPOResultMap">
         SELECT <include refid="Columns"/> <include refid="TaskJoin"/>

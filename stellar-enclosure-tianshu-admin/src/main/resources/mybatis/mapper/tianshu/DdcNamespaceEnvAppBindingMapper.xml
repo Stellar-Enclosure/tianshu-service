@@ -57,6 +57,10 @@
         <if test="namespaceCode != null and namespaceCode != ''">AND n.namespace_code = #{namespaceCode}</if>
         <if test="envCode != null and envCode != ''">AND b.env_code = #{envCode}</if>
         <if test="appCode != null and appCode != ''">AND a.app_code = #{appCode}</if>
+        <if test="excludedScope != null">
+            AND NOT ((n.biz_code = #{excludedScope.bizCode} AND n.namespace_code = #{excludedScope.namespaceCode})
+                     OR (a.biz_code = #{excludedScope.bizCode} AND a.app_code = #{excludedScope.appCode}))
+        </if>
     </sql>
     <select id="selectJoinedList" resultMap="BindingPOResultMap">SELECT <include refid="Columns"/>
         <include refid="JoinActive"/><include refid="JoinedFilters"/>

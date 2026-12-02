@@ -101,7 +101,23 @@ import top.egon.cola.platform.tianquan.jianshen.contract.permission.annotation.P
 @PermissionMessage(pageCode = "tianshu.permissions", key = "permission.operationLog.detail", defaultLocale = "en-US",
         defaults = {@LocalizedText(locale = "en-US", text = "Read tenant operation log details"),
                 @LocalizedText(locale = "zh-CN", text = "查看租户操作日志详情")})
+@PermissionDefinition(code = DdcPermissionCodes.TENANT_INGRESS_READ, meaning = "Read the platform tenant ingress control document and publication tasks",
+        labelPage = "tianshu.permissions", labelKey = "permission.tenant.ingress.read")
+@PermissionMessage(pageCode = "tianshu.permissions", key = "permission.tenant.ingress.read", defaultLocale = "en-US",
+        defaults = @LocalizedText(locale = "en-US", text = "Read the platform tenant ingress control document and publication tasks"))
+@PermissionDefinition(code = DdcPermissionCodes.TENANT_INGRESS_WRITE, meaning = "Edit the platform tenant ingress control document",
+        labelPage = "tianshu.permissions", labelKey = "permission.tenant.ingress.write")
+@PermissionMessage(pageCode = "tianshu.permissions", key = "permission.tenant.ingress.write", defaultLocale = "en-US",
+        defaults = @LocalizedText(locale = "en-US", text = "Edit the platform tenant ingress control document"))
+@PermissionDefinition(code = DdcPermissionCodes.TENANT_INGRESS_PUBLISH, meaning = "Publish the platform tenant ingress control document and retry its tasks",
+        labelPage = "tianshu.permissions", labelKey = "permission.tenant.ingress.publish")
+@PermissionMessage(pageCode = "tianshu.permissions", key = "permission.tenant.ingress.publish", defaultLocale = "en-US",
+        defaults = @LocalizedText(locale = "en-US", text = "Publish the platform tenant ingress control document and retry its tasks"))
 public final class DdcPermissionCodes {
+    public static final String TENANT_INGRESS_READ = "TIANSHU_TENANT_INGRESS_READ";
+    public static final String TENANT_INGRESS_WRITE = "TIANSHU_TENANT_INGRESS_WRITE";
+    public static final String TENANT_INGRESS_PUBLISH = "TIANSHU_TENANT_INGRESS_PUBLISH";
+
 
     public static final String READ = "TIANSHU_READ";
     public static final String WRITE = "TIANSHU_WRITE";

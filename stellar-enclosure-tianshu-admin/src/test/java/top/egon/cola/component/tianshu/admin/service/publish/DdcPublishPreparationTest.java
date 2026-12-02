@@ -39,6 +39,7 @@ import java.util.*;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
+import static top.egon.cola.component.tianshu.admin.security.ingress.DdcTenantIngressScopeTestFixture.controlScopePolicy;
 
 public class DdcPublishPreparationTest {
     private Fixture fixture;
@@ -272,7 +273,7 @@ public class DdcPublishPreparationTest {
         }
         DdcPublishService createService(TransactionTemplate transaction) {
             return new DdcPublishService(items,versions,tasks,recorder,dispatcher,new PublishFailureRecorder(tasks),properties,
-                    new DdcYamlConfigValidator(properties.getMaxConfigBytes()),transaction,Clock.systemUTC(),manifests,policies,tenants);
+                    new DdcYamlConfigValidator(properties.getMaxConfigBytes()),transaction,Clock.systemUTC(),manifests,policies,tenants,controlScopePolicy(tenants));
         }
     }
 }

@@ -2,6 +2,7 @@ package top.egon.cola.component.tianshu.admin.service.metadata;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,7 +20,7 @@ import java.util.List;
 
 @Slf4j
 @Service("ddcEnvService")
-@RequiredArgsConstructor
+@RequiredArgsConstructor(onConstructor_ = @Autowired)
 public class DdcEnvService {
     @Qualifier("ddcScopeGate") private final DdcScopeGate scopeGate;
     @Qualifier("ddcEnvRepository") private final DdcEnvRepository envRepository;
@@ -39,6 +40,12 @@ public class DdcEnvService {
     }
 
     public DdcPageResult<DdcEnvBO> page(String bizCode, String namespaceCode, String keyword, PageQuery pageQuery) {
+        if (hasText(bizCode) && hasText(namespaceCode)
+                && !bindingService.canViewNamespace(optional(bizCode), optional(namespaceCode))) {
+            PageQuery page = pageQuery == null ? PageQuery.defaultPage() : pageQuery;
+            return DdcPageResult.<DdcEnvBO>builder().records(List.of()).total(0)
+                    .pageNo(page.pageNo()).pageSize(page.pageSize()).build();
+        }
         return envRepository.search(optional(bizCode), optional(namespaceCode), optional(keyword), pageQuery);
     }
 

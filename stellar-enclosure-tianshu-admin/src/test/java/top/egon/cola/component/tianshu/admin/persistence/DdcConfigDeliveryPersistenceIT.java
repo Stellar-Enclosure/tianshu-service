@@ -1,5 +1,6 @@
 package top.egon.cola.component.tianshu.admin.persistence;
 
+import top.egon.cola.component.tianshu.admin.security.ingress.DdcTenantIngressAccessPolicy;
 import com.baomidou.mybatisplus.autoconfigure.MybatisPlusAutoConfiguration;
 import com.baomidou.mybatisplus.autoconfigure.MybatisPlusInnerInterceptorAutoConfiguration;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -167,6 +168,7 @@ class DdcConfigDeliveryPersistenceIT {
                         DdcOperationLogOutboxAdapter.ProducerConfiguration.class,
                         DdcConfigDispatchEventConverterImpl.class, DdcConfigDispatchDeliveryHandler.class,
                         DdcConfigManifestFactory.class, DdcPublishService.class, DdcPendingPublishDispatcher.class,
+                        DdcTenantIngressAccessPolicy.class,
                         PublishFailureRecorder.class)
                 .withBean("operationLogContextProvider", Supplier.class, () -> (Supplier<OperationLogContextDTO>) () ->
                         new OperationLogContextDTO(TENANT.tenantId(), "SERVICE", TENANT.actor(), null, "JOB",
@@ -213,7 +215,7 @@ class DdcConfigDeliveryPersistenceIT {
                                 context.getBean(DdcYamlConfigValidator.class),
                                 context.getBean("ddcPublishTransactionTemplate", TransactionTemplate.class),
                                 context.getBean("ddcPublishClock", Clock.class), context.getBean(DdcConfigManifestFactory.class),
-                                context.getBean(PublicationPolicyResolver.class), registry);
+                                context.getBean(PublicationPolicyResolver.class), registry, context.getBean(DdcTenantIngressAccessPolicy.class));
                         assertThatThrownBy(() -> failureCase.publish(request("270010302", 2, 3), TENANT.actor()))
                                 .hasMessage("ATOMIC_FIXTURE_ENQUEUE_REJECTED");
                         verifyNativeAtomicRows(physical);

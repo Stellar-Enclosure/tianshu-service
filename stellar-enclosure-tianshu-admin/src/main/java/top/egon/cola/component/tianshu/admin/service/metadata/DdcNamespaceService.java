@@ -2,6 +2,7 @@ package top.egon.cola.component.tianshu.admin.service.metadata;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -12,6 +13,7 @@ import top.egon.cola.component.tianshu.admin.model.vo.DdcPageResult;
 import top.egon.cola.component.tianshu.admin.repository.DdcBizRepository;
 import top.egon.cola.component.tianshu.admin.repository.DdcNamespaceEnvAppBindingRepository;
 import top.egon.cola.component.tianshu.admin.repository.DdcNamespaceRepository;
+import top.egon.cola.component.tianshu.admin.security.ingress.DdcTenantIngressAccessPolicy;
 import top.egon.cola.component.tianshu.error.DdcErrorStatus;
 
 import java.time.LocalDateTime;
@@ -20,33 +22,38 @@ import java.util.Optional;
 
 @Slf4j
 @Service("ddcNamespaceService")
-@RequiredArgsConstructor
+@RequiredArgsConstructor(onConstructor_ = @Autowired)
 public class DdcNamespaceService {
     @Qualifier("ddcNamespaceRepository") private final DdcNamespaceRepository namespaceRepository;
     @Qualifier("ddcBizRepository") private final DdcBizRepository bizRepository;
     @Qualifier("ddcNamespaceEnvAppBindingRepository") private final DdcNamespaceEnvAppBindingRepository bindingRepository;
+    private final DdcTenantIngressAccessPolicy ingressAccess;
 
     public List<DdcNamespaceBO> list(String bizCode, String keyword) {
         boolean hasBiz = hasText(bizCode);
         boolean hasKeyword = hasText(keyword);
         if (!hasBiz && !hasKeyword)
-            return namespaceRepository.findByBizCodeAndNamespaceContainingIgnoreCaseOrBizCodeAndNamespaceCodeContainingIgnoreCase(
-                    null, null, null, null);
-        if (hasBiz && !hasKeyword) return namespaceRepository.findByBizCode(bizCode.trim());
-        return namespaceRepository.findByBizCodeAndNamespaceContainingIgnoreCaseOrBizCodeAndNamespaceCodeContainingIgnoreCase(
-                hasBiz ? bizCode.trim() : null, keyword.trim(), hasBiz ? bizCode.trim() : null, keyword.trim());
+            return visible(namespaceRepository.findByBizCodeAndNamespaceContainingIgnoreCaseOrBizCodeAndNamespaceCodeContainingIgnoreCase(
+                    null, null, null, null));
+        if (hasBiz && !hasKeyword) return visible(namespaceRepository.findByBizCode(bizCode.trim()));
+        return visible(namespaceRepository.findByBizCodeAndNamespaceContainingIgnoreCaseOrBizCodeAndNamespaceCodeContainingIgnoreCase(
+                hasBiz ? bizCode.trim() : null, keyword.trim(), hasBiz ? bizCode.trim() : null, keyword.trim()));
     }
 
     public DdcPageResult<DdcNamespaceBO> page(String bizCode, String keyword, PageQuery pageQuery) {
-        return namespaceRepository.search(optional(bizCode), optional(keyword), pageQuery);
+        return namespaceRepository.searchVisible(optional(bizCode), optional(keyword), pageQuery, ingressAccess.excludedScope());
     }
 
     public Optional<DdcNamespaceBO> find(String bizCode, String namespaceCode) {
+        if (DdcTenantIngressAccessPolicy.isReservedNamespace(bizCode, namespaceCode) && !ingressAccess.canRead()) {
+            return Optional.empty();
+        }
         return namespaceRepository.findByBizCodeAndNamespaceCode(bizCode, namespaceCode);
     }
 
     @Transactional
     public DdcNamespaceBO save(DdcNamespaceBO namespace) {
+        DdcTenantIngressAccessPolicy.requireMutableMetadata(namespace.getBizCode(), namespace.getNamespaceCode(), null);
         LocalDateTime now = LocalDateTime.now();
         namespace.setCreatedAt(now).setUpdatedAt(now);
         if (namespace.getEnabled() == null) namespace.setEnabled(true);
@@ -84,8 +91,15 @@ public class DdcNamespaceService {
     }
 
     private DdcNamespaceBO require(String publicId) {
-        return namespaceRepository.findByPublicId(publicId)
+        DdcNamespaceBO namespace = namespaceRepository.findByPublicId(publicId)
                 .orElseThrow(() -> new CommonException(DdcErrorStatus.NAMESPACE_NOT_FOUND));
+        DdcTenantIngressAccessPolicy.requireMutableMetadata(namespace.getBizCode(), namespace.getNamespaceCode(), null);
+        return namespace;
+    }
+    private List<DdcNamespaceBO> visible(List<DdcNamespaceBO> namespaces) {
+        return ingressAccess.canRead() ? namespaces : namespaces.stream()
+                .filter(namespace -> !DdcTenantIngressAccessPolicy.isReservedNamespace(
+                        namespace.getBizCode(), namespace.getNamespaceCode())).toList();
     }
     private boolean hasText(String value) { return value != null && !value.isBlank(); }
     private String optional(String value) { return hasText(value) ? value.trim() : null; }

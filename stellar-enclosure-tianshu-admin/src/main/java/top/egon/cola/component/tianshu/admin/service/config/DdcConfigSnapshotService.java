@@ -23,6 +23,7 @@ import top.egon.cola.component.tianshu.admin.repository.DdcConfigBootBindingRepo
 import top.egon.cola.component.tianshu.admin.repository.DdcConfigItemRepository;
 import top.egon.cola.component.tianshu.admin.repository.DdcConfigVersionRepository;
 import top.egon.cola.component.tianshu.admin.security.config.DdcConfigDeliveryTokenService;
+import top.egon.cola.component.tianshu.admin.security.ingress.DdcTenantIngressAccessPolicy;
 import top.egon.cola.component.tianshu.admin.security.tenancy.DdcTenantContextExecutor;
 import top.egon.cola.component.tianshu.admin.service.publish.DdcConfigManifestFactory;
 import top.egon.cola.component.tianshu.environment.DdcReservedConfigurationKeys;
@@ -95,6 +96,11 @@ public class DdcConfigSnapshotService {
     }
 
     public Published requireCurrent(@Valid @NotNull DdcConfigWorkloadIdentityVO workload) {
+        var scope = workload.scope();
+        if (DdcTenantIngressAccessPolicy.isReservedDocument(scope.getBizCode(), scope.getEnv(), scope.getAppCode(),
+                scope.getResourceName())) {
+            throw new Rejected(HttpStatus.NOT_FOUND, "TIANSHU_CONFIG_NOT_PUBLISHED");
+        }
         try {
             return tenantContext.call(workload.tenant(), () -> readPublished(workload));
         } catch (DataAccessException | TransactionException failure) {

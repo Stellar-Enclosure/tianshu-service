@@ -153,15 +153,8 @@ public class DdcConfigController {
                                               @RequestBody DdcPublishRequest request,
                                               @RequestParam(name = "operator", defaultValue = "system") String operator,
                                               Authentication authentication) {
-        DdcConfigVO config = configService.get(id);
-        request.setBizCode(config.getBizCode());
-        request.setAppCode(config.getAppCode());
-        request.setEnv(config.getEnv());
-        request.setResourceName(config.getResourceName());
-        request.setFormat(config.getFormat());
-        return ResultRecord.success(publishService.publish(
-                request,
-                trustedOperator(authentication, operator)
+        return ResultRecord.success(publishService.publishById(
+                id, request, trustedOperator(authentication, operator)
         ));
     }
 

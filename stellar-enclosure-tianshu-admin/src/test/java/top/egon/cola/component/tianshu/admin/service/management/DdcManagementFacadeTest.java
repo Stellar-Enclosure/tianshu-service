@@ -60,6 +60,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static top.egon.cola.component.tianshu.admin.security.ingress.DdcTenantIngressScopeTestFixture.controlScopePolicy;
 
 class DdcManagementFacadeTest {
 
@@ -97,7 +98,7 @@ class DdcManagementFacadeTest {
         scopeGate = mock(DdcScopeGate.class);
         facade = new DdcManagementFacade(configService, mock(DdcPublishService.class), publishTaskRepository,
                 publishAckRepository, scopeGate, bindingService, bizService, appService, serviceBindings,
-                serviceObservations, tenants, Clock.fixed(NOW, ZoneOffset.UTC));
+                serviceObservations, tenants, Clock.fixed(NOW, ZoneOffset.UTC), controlScopePolicy(tenants));
         MDC.put("tenantId", "7");
         MDC.put("userId", "operator-1");
         when(tenants.requireEnabledTenant(7L)).thenReturn(DdcTenantBindingDTO.builder()

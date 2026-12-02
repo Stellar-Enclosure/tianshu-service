@@ -11,6 +11,11 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RestController;
 import top.egon.cola.component.tianshu.admin.config.DdcTenantIngressProperties;
+import top.egon.cola.platform.tianquan.jianshen.contract.permission.ResourceAccess;
+import top.egon.cola.platform.tianquan.jianshen.contract.permission.ResourceType;
+import top.egon.cola.platform.tianquan.jianshen.contract.permission.annotation.LocalizedText;
+import top.egon.cola.platform.tianquan.jianshen.contract.permission.annotation.PermissionMessage;
+import top.egon.cola.platform.tianquan.jianshen.contract.permission.annotation.PermissionResource;
 import top.egon.cola.platform.tianquan.shoubing.starter.ingress.TenantIngressErrorEnum;
 import top.egon.cola.platform.tianquan.shoubing.starter.ingress.TenantIngressErrorWriter;
 import top.egon.cola.platform.tianquan.shoubing.starter.ingress.TenantIngressRequestContextVO;
@@ -23,11 +28,15 @@ import java.nio.charset.StandardCharsets;
 @RestController("ddcTenantIngressConfigController")
 @ConditionalOnProperty(name = DdcTenantIngressProperties.ON, havingValue = "true")
 @RequiredArgsConstructor(onConstructor_ = @Autowired)
+@PermissionMessage(pageCode = "tianshu.permissions", key = "api.tenantIngress.config", defaultLocale = "en-US",
+        defaults = @LocalizedText(locale = "en-US", text = "Read the public configuration script on the verified tenant ingress"))
 public class DdcTenantIngressConfigController {
     private final TenantIngressErrorWriter errors;
 
     @RequestMapping(path = "/internal/public/tenant-ingress/config/{app}.js",
             method = {RequestMethod.GET, RequestMethod.HEAD})
+    @PermissionResource(key = "tianshu.api.tenantIngress.config", type = ResourceType.API,
+            labelPage = "tianshu.permissions", labelKey = "api.tenantIngress.config", access = ResourceAccess.PUBLIC)
     public void config(HttpServletRequest request, HttpServletResponse response) throws IOException {
         var pinned = TenantIngressRequestContextVO.find(request).orElse(null);
         if (pinned == null || pinned.routeKind() != TenantIngressRouteKindEnum.PUBLIC_CONFIG) {

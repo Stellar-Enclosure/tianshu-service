@@ -54,6 +54,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static top.egon.cola.component.tianshu.admin.security.ingress.DdcTenantIngressScopeTestFixture.controlScopePolicy;
 
 class DdcConfigServiceTest {
 
@@ -91,7 +92,7 @@ class DdcConfigServiceTest {
         when(tenants.requireEnabledTenant(401L)).thenReturn(new DdcTenantBindingDTO(401L,"registered",true));
         service = new DdcConfigService(itemRepository, versionRepository, new DdcConfigItemConverterImpl(),
                 new DdcConfigVersionConverterImpl(), recorder, bindingRepository,
-                publishTaskRepository, new DdcYamlConfigValidator(1_048_576), manifests, policies, tenants);
+                publishTaskRepository, new DdcYamlConfigValidator(1_048_576), manifests, policies, tenants, controlScopePolicy(tenants));
         when(itemRepository.insert(any(DdcConfigItemBO.class))).thenAnswer(invocation -> {
             DdcConfigItemBO item = invocation.getArgument(0);
             item.setId(101L).setTenantId(401L).setPublicId("config-public-1").setVersion(0L);
@@ -144,7 +145,7 @@ class DdcConfigServiceTest {
         var serviceWithHotRule = new DdcConfigService(itemRepository, versionRepository,
                 new DdcConfigItemConverterImpl(), new DdcConfigVersionConverterImpl(), recorder,
                 bindingRepository, publishTaskRepository, new DdcYamlConfigValidator(1_048_576), manifests,
-                (tenant, scope) -> policy, tenants);
+                (tenant, scope) -> policy, tenants, controlScopePolicy(tenants));
         var existing = item(101L, "config-public-1", 4L, 2L, false, prior);
         var published = manifests.freeze(TENANT, existing, 2L, prior, true, policy);
         when(itemRepository.findByPublicId("config-public-1")).thenReturn(Optional.of(existing));
@@ -174,7 +175,7 @@ class DdcConfigServiceTest {
     void missingTrustedNativeAuthorityCannotPersistAnEdit() {
         var legacy = new DdcConfigService(itemRepository,versionRepository,new DdcConfigItemConverterImpl(),
                 new DdcConfigVersionConverterImpl(),recorder,bindingRepository,publishTaskRepository,
-                new DdcYamlConfigValidator(1_048_576), manifests, policies, null);
+                new DdcYamlConfigValidator(1_048_576), manifests, policies, null, controlScopePolicy(tenants));
         assertThatThrownBy(() -> legacy.create(configRequest("infra","prod","gateway"),"test"))
                 .hasMessage("TIANSHU_TRUSTED_TENANT_REQUIRED");
         verifyNoInteractions(itemRepository,versionRepository,operationLogRepository,recorder);
@@ -293,10 +294,10 @@ class DdcConfigServiceTest {
     @Test
     void searchAndPagePreserveFiltersVisibilityAndPageEnvelope() {
         DdcConfigItemBO item = item(101L, "config-public-1", 2L, 2L, false, "runtime");
-        when(itemRepository.search("infra", "team-a", "prod", "gateway", null, false)).thenReturn(List.of(item));
+        when(itemRepository.searchVisible(eq("infra"), eq("team-a"), eq("prod"), eq("gateway"), isNull(), eq(false), any())).thenReturn(List.of(item));
         when(bindingRepository.findVisibleNamespaceCodes("infra", "prod", "gateway")).thenReturn(List.of("team-a"));
-        when(itemRepository.search(eq("infra"), eq("team-a"), eq("prod"), eq("gateway"), isNull(),
-                eq(false), any(PageQuery.class))).thenReturn(DdcPageResult.<DdcConfigItemBO>builder()
+        when(itemRepository.searchVisible(eq("infra"), eq("team-a"), eq("prod"), eq("gateway"), isNull(),
+                eq(false), any(PageQuery.class), any())).thenReturn(DdcPageResult.<DdcConfigItemBO>builder()
                         .records(List.of(item)).total(12).pageNo(2).pageSize(10).build());
         DdcConfigQueryRequest query = new DdcConfigQueryRequest();
         query.setBizCode(" infra ");
@@ -334,6 +335,8 @@ class DdcConfigServiceTest {
 
     @Test
     void versionListAndPageProjectConfigRevisionToTheLegacyVersionField() {
+        when(itemRepository.findByPublicId("config-public-1")).thenReturn(Optional.of(
+                item(101L, "config-public-1", 5L, 5L, false, "published")));
         DdcConfigVersionBO version = version(101L, "config-public-1", 5L, "published", ChangeType.UPDATE.name());
         when(versionRepository.findByConfigIdOrderByVersionDesc("config-public-1")).thenReturn(List.of(version));
         when(versionRepository.findByConfigIdOrderByVersionDescIdDesc(eq("config-public-1"), any(PageQuery.class)))
@@ -398,7 +401,7 @@ class DdcConfigServiceTest {
         var disabled = new OperationLogRecorder(properties, null, null, null, null, null, null, null);
         var disabledService = new DdcConfigService(itemRepository, versionRepository, new DdcConfigItemConverterImpl(),
                 new DdcConfigVersionConverterImpl(), disabled, bindingRepository, publishTaskRepository,
-                new DdcYamlConfigValidator(1_048_576), manifests, policies, tenants);
+                new DdcYamlConfigValidator(1_048_576), manifests, policies, tenants, controlScopePolicy(tenants));
         assertThat(disabledService.create(configRequest("infra", "prod", "gateway"), "test").getCurrentVersion())
                 .isEqualTo(1L);
         verify(versionRepository).insert(any());

@@ -2,6 +2,9 @@ package top.egon.cola.component.tianshu.admin.service.publish;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.NonNull;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.mapstruct.factory.Mappers;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.ObjectProvider;
@@ -24,6 +27,7 @@ import top.egon.cola.component.tianshu.admin.repository.*;
 import top.egon.cola.component.tianshu.admin.repository.DdcConfigBootBindingRepository.ObservedIncarnationVO;
 import top.egon.cola.component.tianshu.admin.repository.DdcConfigProcessReceiptRepository.IncarnationVO;
 import top.egon.cola.component.tianshu.admin.repository.DdcConfigProcessReceiptRepository.TargetQueryVO;
+import top.egon.cola.component.tianshu.admin.security.ingress.DdcTenantIngressAccessPolicy;
 import top.egon.cola.component.tianshu.admin.security.tenancy.DdcTenantContextDTO;
 import top.egon.cola.component.tianshu.admin.security.tenancy.DdcTenantRegistry;
 import top.egon.cola.component.tianshu.model.config.DdcConfigBaselineVO;
@@ -36,46 +40,30 @@ import java.time.Instant;
 import java.util.*;
 
 /** Read-only projection. Neither legacy ACKs, delivery success nor Pod Ready establishes process application. */
-@Service
+@Slf4j
+@Service("ddcPublishTaskQueryService")
+@RequiredArgsConstructor(onConstructor_ = @Autowired)
 public class DdcPublishTaskQueryService {
     private static final int BATCH = 500;
     private static final int MAX_CURRENT = 10_000;
-    private final DdcPublishTaskRepository tasks;
-    private final DdcConfigItemRepository items;
-    private final DdcConfigVersionRepository versions;
-    private final DdcConfigProcessReceiptRepository receipts;
-    private final DdcConfigBootBindingRepository boots;
-    private final DdcPublishTaskResultConverter converter;
-    private final DdcConfigManifestFactory manifests;
-    private final DdcTenantRegistry tenants;
-    private final ObjectProvider<WorkloadObservationReader> observations;
-    private final Clock clock;
-    private final ObjectMapper json;
+    @NonNull @Qualifier("ddcPublishTaskRepository") private final DdcPublishTaskRepository tasks;
+    @Qualifier("ddcConfigItemRepository") private final DdcConfigItemRepository items;
+    @Qualifier("ddcConfigVersionRepository") private final DdcConfigVersionRepository versions;
+    @Qualifier("ddcConfigProcessReceiptRepository") private final DdcConfigProcessReceiptRepository receipts;
+    @Qualifier("ddcConfigBootBindingRepository") private final DdcConfigBootBindingRepository boots;
+    @NonNull @Qualifier("ddcPublishTaskResultConverterImpl") private final DdcPublishTaskResultConverter converter;
+    @Qualifier("ddcConfigManifestFactory") private final DdcConfigManifestFactory manifests;
+    @Qualifier("ddcTenantRegistry") private final DdcTenantRegistry tenants;
+    @NonNull @Qualifier("ddcWorkloadObservationReader") private final ObjectProvider<WorkloadObservationReader> observations;
+    @NonNull @Qualifier("ddcPublishClock") private final Clock clock;
+    @NonNull @Qualifier("jacksonObjectMapper") private final ObjectMapper json;
+    @NonNull private final DdcTenantIngressAccessPolicy ingressAccess;
 
-    /** Source-compatible archive-only construction; it cannot establish native current success. */
-    public DdcPublishTaskQueryService(DdcPublishTaskRepository tasks) {
+    /** Archive-only construction still applies the control-scope authorization policy. */
+    public DdcPublishTaskQueryService(DdcPublishTaskRepository tasks, DdcTenantIngressAccessPolicy ingressAccess) {
         this(tasks, null, null, null, null, Mappers.getMapper(DdcPublishTaskResultConverter.class), null, null,
                 new org.springframework.beans.factory.support.StaticListableBeanFactory().getBeanProvider(WorkloadObservationReader.class),
-                Clock.systemUTC(), new ObjectMapper().findAndRegisterModules());
-    }
-
-    @Autowired
-    public DdcPublishTaskQueryService(
-            @Qualifier("ddcPublishTaskRepository") DdcPublishTaskRepository tasks,
-            @Qualifier("ddcConfigItemRepository") DdcConfigItemRepository items,
-            @Qualifier("ddcConfigVersionRepository") DdcConfigVersionRepository versions,
-            @Qualifier("ddcConfigProcessReceiptRepository") DdcConfigProcessReceiptRepository receipts,
-            @Qualifier("ddcConfigBootBindingRepository") DdcConfigBootBindingRepository boots,
-            @Qualifier("ddcPublishTaskResultConverterImpl") DdcPublishTaskResultConverter converter,
-            @Qualifier("ddcConfigManifestFactory") DdcConfigManifestFactory manifests,
-            @Qualifier("ddcTenantRegistry") DdcTenantRegistry tenants,
-            @Qualifier("ddcWorkloadObservationReader") ObjectProvider<WorkloadObservationReader> observations,
-            @Qualifier("ddcPublishClock") Clock clock,
-            @Qualifier("jacksonObjectMapper") ObjectMapper json) {
-        this.tasks = Objects.requireNonNull(tasks); this.items = items; this.versions = versions;
-        this.receipts = receipts; this.boots = boots; this.converter = Objects.requireNonNull(converter);
-        this.manifests = manifests; this.tenants = tenants; this.observations = Objects.requireNonNull(observations);
-        this.clock = Objects.requireNonNull(clock); this.json = Objects.requireNonNull(json);
+                Clock.systemUTC(), new ObjectMapper().findAndRegisterModules(), ingressAccess);
     }
 
     @FunctionalInterface
@@ -86,13 +74,13 @@ public class DdcPublishTaskQueryService {
     /** Original internal page contract is retained. */
     public DdcPageResult<DdcPublishTaskBO> page(DdcPublishTaskQueryRequest request, PageQuery pageQuery) {
         var query = request == null ? new DdcPublishTaskQueryRequest() : request;
-        return tasks.search(optional(query.getBizCode()), optional(query.getEnv()), optional(query.getAppCode()),
-                optional(query.getStatus()), optional(query.getChangeId()), pageQuery);
+        return tasks.searchVisible(optional(query.getBizCode()), optional(query.getEnv()), optional(query.getAppCode()),
+                optional(query.getStatus()), optional(query.getChangeId()), pageQuery, ingressAccess.excludedScope());
     }
 
     public List<DdcPublishTaskResult> listResults() {
         var context = trustedContext();
-        return tasks.findAll().stream().map(task -> project(task, context)).toList();
+        return tasks.findAllVisible(ingressAccess.excludedScope()).stream().map(task -> project(task, context)).toList();
     }
 
     public DdcPageResult<DdcPublishTaskResult> pageResults(DdcPublishTaskQueryRequest request, PageQuery pageQuery) {
@@ -102,8 +90,10 @@ public class DdcPublishTaskQueryService {
     }
 
     public Optional<DdcPublishTaskResult> detailResult(String changeId) {
-        var context = trustedContext();
-        return tasks.findByChangeId(changeId).map(task -> project(task, context));
+        return tasks.findByChangeId(changeId).map(task -> {
+            ingressAccess.requireRead(task);
+            return project(task, trustedContext());
+        });
     }
 
     private DdcTenantContextDTO trustedContext() {

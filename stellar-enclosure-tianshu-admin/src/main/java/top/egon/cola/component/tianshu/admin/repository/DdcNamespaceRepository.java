@@ -8,6 +8,7 @@ import top.egon.cola.component.common.core.pojo.PageQuery;
 import top.egon.cola.component.common.mybatis.model.EgonColaModelValidationGroups;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcNamespaceBO;
 import top.egon.cola.component.tianshu.admin.model.vo.DdcPageResult;
+import top.egon.cola.component.tianshu.admin.model.vo.DdcTenantIngressScopeVO;
 
 import java.util.List;
 import java.util.Optional;
@@ -36,6 +37,9 @@ public interface DdcNamespaceRepository {
             String bizCode, String namespace, String bizCode2, String namespaceCode);
     @Validated(EgonColaModelValidationGroups.Query.class)
     DdcPageResult<DdcNamespaceBO> search(String bizCode, String keyword, PageQuery pageQuery);
+    @Validated(EgonColaModelValidationGroups.Query.class)
+    DdcPageResult<DdcNamespaceBO> searchVisible(String bizCode, String keyword, PageQuery pageQuery,
+            DdcTenantIngressScopeVO excludedScope);
     @Validated(EgonColaModelValidationGroups.Query.class)
     Optional<DdcNamespaceBO> findActiveById(@NotNull(groups = EgonColaModelValidationGroups.Query.class)
             @Positive(groups = EgonColaModelValidationGroups.Query.class) Long id);

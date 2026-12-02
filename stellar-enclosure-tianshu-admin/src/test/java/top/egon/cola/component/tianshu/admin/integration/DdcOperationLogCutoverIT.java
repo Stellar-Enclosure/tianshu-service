@@ -1,5 +1,6 @@
 package top.egon.cola.component.tianshu.admin.integration;
 
+import top.egon.cola.component.tianshu.admin.security.ingress.DdcTenantIngressAccessPolicy;
 import com.baomidou.mybatisplus.autoconfigure.MybatisPlusAutoConfiguration;
 import com.baomidou.mybatisplus.autoconfigure.MybatisPlusInnerInterceptorAutoConfiguration;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -445,6 +446,7 @@ class DdcOperationLogCutoverIT {
                         DdcPublishTaskConverterImpl.class, DdcConfigDispatchEventConverterImpl.class, DdcConfigDispatchDeliveryHandler.class,
                         DdcConfigManifestFactory.class, DdcPublishService.class, DdcPendingPublishDispatcher.class, PublishFailureRecorder.class,
                         DdcTenantRegistry.class, DdcTenantContextExecutor.class, DdcOperationLogQueryService.class,
+                        DdcTenantIngressAccessPolicy.class,
                         DdcOperationLogSummaryViewConverterImpl.class, DdcOperationLogDetailViewConverterImpl.class,
                         DdcOperationLogOutboxAdapter.ProducerConfiguration.class, DdcOperationLogOutboxAdapter.AdminConsumptionConfiguration.class)
                 .withBean("cutoverMeterRegistry", io.micrometer.core.instrument.simple.SimpleMeterRegistry.class)

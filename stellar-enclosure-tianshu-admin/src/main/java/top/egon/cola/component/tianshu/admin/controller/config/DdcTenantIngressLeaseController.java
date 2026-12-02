@@ -24,6 +24,12 @@ import top.egon.cola.component.tianshu.admin.config.DdcTenantIngressProperties;
 import top.egon.cola.component.tianshu.admin.config.DdcTenantIngressProperties.CallerBindingDTO;
 import top.egon.cola.component.tianshu.admin.security.management.DdcAdminAuthenticationEntryPoint;
 import top.egon.cola.component.tianshu.admin.service.config.DdcTenantIngressLeaseService;
+import top.egon.cola.platform.tianquan.jianshen.contract.permission.PermissionManifest;
+import top.egon.cola.platform.tianquan.jianshen.contract.permission.ResourceAccess;
+import top.egon.cola.platform.tianquan.jianshen.contract.permission.ResourceType;
+import top.egon.cola.platform.tianquan.jianshen.contract.permission.annotation.LocalizedText;
+import top.egon.cola.platform.tianquan.jianshen.contract.permission.annotation.PermissionMessage;
+import top.egon.cola.platform.tianquan.jianshen.contract.permission.annotation.PermissionResource;
 import top.egon.cola.platform.tianquan.shoubing.starter.ingress.TenantIngressErrorEnum;
 import top.egon.cola.platform.tianquan.shoubing.starter.ingress.TenantIngressErrorWriter;
 import top.egon.cola.platform.tianquan.shoubing.starter.ingress.dto.TenantIngressSnapshotLeaseRequestDTO;
@@ -35,6 +41,8 @@ import java.io.IOException;
 @RestController("ddcTenantIngressLeaseController")
 @ConditionalOnProperty(name = DdcTenantIngressProperties.ON, havingValue = "true")
 @RequiredArgsConstructor(onConstructor_ = @Autowired)
+@PermissionMessage(pageCode = "tianshu.permissions", key = "api.tenantIngress.snapshotLeases", defaultLocale = "en-US",
+        defaults = @LocalizedText(locale = "en-US", text = "Resolve tenant ingress snapshot leases for an authorized service"))
 public class DdcTenantIngressLeaseController {
     public static final String PATH = "/internal/v1/tenant-ingress/snapshot-leases:resolve";
     public static final String CALLER = "top.egon.cola.component.tianshu.admin.tenantIngress.verifiedCaller";
@@ -47,6 +55,9 @@ public class DdcTenantIngressLeaseController {
     @Qualifier("ddcAdminAuthenticationEntryPoint") private final DdcAdminAuthenticationEntryPoint securityErrors;
 
     @PostMapping(PATH)
+    @PermissionResource(key = "tianshu.api.tenantIngress.snapshotLeases", type = ResourceType.API,
+            labelPage = "tianshu.permissions", labelKey = "api.tenantIngress.snapshotLeases", access = ResourceAccess.INTERNAL,
+            allowedPrincipals = PermissionManifest.PrincipalType.SERVICE, oauthScopes = DdcTenantIngressProperties.SNAPSHOT_SCOPE)
     public void resolve(HttpServletRequest request, HttpServletResponse response,
                         @RequestAttribute(CALLER) CallerBindingDTO caller) throws IOException {
         TenantIngressSnapshotLeaseRequestDTO command;

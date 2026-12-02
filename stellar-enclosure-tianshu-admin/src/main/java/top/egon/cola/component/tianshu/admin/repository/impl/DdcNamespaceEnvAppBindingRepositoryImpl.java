@@ -2,6 +2,7 @@ package top.egon.cola.component.tianshu.admin.repository.impl;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Repository;
@@ -18,6 +19,7 @@ import top.egon.cola.component.tianshu.admin.model.bo.DdcNamespaceEnvAppBindingB
 import top.egon.cola.component.tianshu.admin.model.convertor.DdcNamespaceEnvAppBindingConverter;
 import top.egon.cola.component.tianshu.admin.model.po.DdcNamespaceEnvAppBindingPO;
 import top.egon.cola.component.tianshu.admin.model.vo.DdcPageResult;
+import top.egon.cola.component.tianshu.admin.model.vo.DdcTenantIngressScopeVO;
 import top.egon.cola.component.tianshu.admin.repository.DdcNamespaceEnvAppBindingRepository;
 import top.egon.cola.component.tianshu.error.DdcErrorStatus;
 
@@ -27,7 +29,7 @@ import java.util.Optional;
 
 @Slf4j
 @Repository("ddcNamespaceEnvAppBindingRepository")
-@RequiredArgsConstructor
+@RequiredArgsConstructor(onConstructor_ = @Autowired)
 @Validated
 public class DdcNamespaceEnvAppBindingRepositoryImpl
         extends EgonColaRepository<DdcNamespaceEnvAppBindingMapper, DdcNamespaceEnvAppBindingPO>
@@ -62,15 +64,27 @@ public class DdcNamespaceEnvAppBindingRepositoryImpl
     }
     @Override public List<DdcNamespaceEnvAppBindingBO> findAll(String bizCode, String namespaceCode,
             String envCode, String appCode) {
-        return converter.toTargetList(mapper.selectJoinedList(tenantId(), bizCode, namespaceCode, envCode, appCode));
+        return findAllVisible(bizCode, namespaceCode, envCode, appCode, null);
+    }
+
+    @Override public List<DdcNamespaceEnvAppBindingBO> findAllVisible(String bizCode, String namespaceCode,
+            String envCode, String appCode,
+            DdcTenantIngressScopeVO excludedScope) {
+        return converter.toTargetList(mapper.selectJoinedList(tenantId(), bizCode, namespaceCode, envCode, appCode, excludedScope));
     }
     @Override public DdcPageResult<DdcNamespaceEnvAppBindingBO> search(String bizCode, String namespaceCode,
             String envCode, String appCode, PageQuery pageQuery) {
+        return searchVisible(bizCode, namespaceCode, envCode, appCode, pageQuery, null);
+    }
+
+    @Override public DdcPageResult<DdcNamespaceEnvAppBindingBO> searchVisible(String bizCode, String namespaceCode,
+            String envCode, String appCode, PageQuery pageQuery,
+            DdcTenantIngressScopeVO excludedScope) {
         PageQuery page = pageQuery == null ? PageQuery.defaultPage() : pageQuery;
         List<DdcNamespaceEnvAppBindingBO> rows = converter.toTargetList(mapper.selectJoinedPage(tenantId(), bizCode,
-                namespaceCode, envCode, appCode, page.offset(), page.pageSize()));
+                namespaceCode, envCode, appCode, page.offset(), page.pageSize(), excludedScope));
         return DdcPageResult.<DdcNamespaceEnvAppBindingBO>builder().records(rows)
-                .total(mapper.countJoinedPage(tenantId(), bizCode, namespaceCode, envCode, appCode))
+                .total(mapper.countJoinedPage(tenantId(), bizCode, namespaceCode, envCode, appCode, excludedScope))
                 .pageNo(page.pageNo()).pageSize(page.pageSize()).build();
     }
     @Override public List<String> findVisibleNamespaceCodes(String bizCode, String envCode, String appCode) {

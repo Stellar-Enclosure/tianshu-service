@@ -2,6 +2,7 @@ package top.egon.cola.component.tianshu.admin.service.metadata;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,6 +15,7 @@ import top.egon.cola.component.tianshu.admin.model.vo.DdcPageResult;
 import top.egon.cola.component.tianshu.admin.repository.DdcAppRepository;
 import top.egon.cola.component.tianshu.admin.repository.DdcBizRepository;
 import top.egon.cola.component.tianshu.admin.repository.DdcNamespaceEnvAppBindingRepository;
+import top.egon.cola.component.tianshu.admin.security.ingress.DdcTenantIngressAccessPolicy;
 import top.egon.cola.component.tianshu.error.DdcErrorStatus;
 
 import java.time.LocalDateTime;
@@ -22,13 +24,14 @@ import java.util.Optional;
 
 @Slf4j
 @Service("ddcAppService")
-@RequiredArgsConstructor
+@RequiredArgsConstructor(onConstructor_ = @Autowired)
 public class DdcAppService {
     @Qualifier("ddcScopeGate") private final DdcScopeGate scopeGate;
     @Qualifier("ddcAppRepository") private final DdcAppRepository appRepository;
     @Qualifier("ddcBizRepository") private final DdcBizRepository bizRepository;
     @Qualifier("ddcNamespaceEnvAppBindingRepository") private final DdcNamespaceEnvAppBindingRepository bindingRepository;
     @Qualifier("ddcNamespaceEnvAppBindingService") private final DdcNamespaceEnvAppBindingService bindingService;
+    private final DdcTenantIngressAccessPolicy ingressAccess;
 
     public List<DdcAppBO> list(String bizCode, String namespaceCode, String env, String keyword) {
         if (hasText(namespaceCode) && hasText(env)) {
@@ -37,38 +40,41 @@ public class DdcAppService {
         }
         boolean hasBiz = hasText(bizCode);
         boolean hasKeyword = hasText(keyword);
-        if (!hasBiz && !hasKeyword) return appRepository.findByAppCodeContainingIgnoreCaseOrAppNameContainingIgnoreCase("", "");
+        if (!hasBiz && !hasKeyword) return visible(appRepository.findByAppCodeContainingIgnoreCaseOrAppNameContainingIgnoreCase("", ""));
         String trimmedKeyword = hasKeyword ? keyword.trim() : null;
-        if (hasBiz && hasKeyword) return appRepository
+        if (hasBiz && hasKeyword) return visible(appRepository
                 .findByBizCodeAndAppCodeContainingIgnoreCaseOrBizCodeAndAppNameContainingIgnoreCase(
-                        bizCode.trim(), trimmedKeyword, bizCode.trim(), trimmedKeyword);
-        if (hasBiz) return appRepository.findByBizCode(bizCode.trim());
-        return appRepository.findByAppCodeContainingIgnoreCaseOrAppNameContainingIgnoreCase(
-                trimmedKeyword, trimmedKeyword);
+                        bizCode.trim(), trimmedKeyword, bizCode.trim(), trimmedKeyword));
+        if (hasBiz) return visible(appRepository.findByBizCode(bizCode.trim()));
+        return visible(appRepository.findByAppCodeContainingIgnoreCaseOrAppNameContainingIgnoreCase(
+                trimmedKeyword, trimmedKeyword));
     }
 
     public List<DdcAppBO> list(String bizCode, String keyword, Boolean enabled) {
-        return appRepository.list(optional(bizCode), optional(keyword), enabled);
+        return visible(appRepository.list(optional(bizCode), optional(keyword), enabled));
     }
 
     public DdcPageResult<DdcAppBO> page(String bizCode, String namespaceCode, String env, String keyword,
             PageQuery pageQuery) {
-        if (hasText(namespaceCode) && hasText(env) && !hasText(bizCode)) {
+        if (hasText(namespaceCode) && hasText(env) && (!hasText(bizCode)
+                || DdcTenantIngressAccessPolicy.isReservedNamespace(optional(bizCode), optional(namespaceCode))
+                && !ingressAccess.canRead())) {
             PageQuery page = pageQuery == null ? PageQuery.defaultPage() : pageQuery;
             return DdcPageResult.<DdcAppBO>builder().records(List.of()).total(0)
                     .pageNo(page.pageNo()).pageSize(page.pageSize()).build();
         }
-        return appRepository.search(optional(bizCode), optional(namespaceCode), optional(env), optional(keyword),
-                null, pageQuery);
+        return appRepository.searchVisible(optional(bizCode), optional(namespaceCode), optional(env), optional(keyword),
+                null, pageQuery, ingressAccess.excludedScope());
     }
 
     public Optional<DdcAppBO> findById(String publicId) {
         if (publicId == null || publicId.isBlank()) return Optional.empty();
-        return appRepository.findByPublicId(publicId);
+        return appRepository.findByPublicId(publicId).filter(app -> !reserved(app) || ingressAccess.canRead());
     }
 
     @Transactional
     public DdcAppBO save(DdcAppBO app) {
+        DdcTenantIngressAccessPolicy.requireNewApplicationCode(app.getAppCode());
         LocalDateTime now = LocalDateTime.now();
         app.setCreatedAt(now).setUpdatedAt(now);
         if (app.getEnabled() == null) app.setEnabled(true);
@@ -106,8 +112,16 @@ public class DdcAppService {
     }
 
     private DdcAppBO require(String publicId) {
-        return appRepository.findByPublicId(publicId)
+        DdcAppBO app = appRepository.findByPublicId(publicId)
                 .orElseThrow(() -> new CommonException(DdcErrorStatus.APP_NOT_FOUND));
+        DdcTenantIngressAccessPolicy.requireMutableMetadata(app.getBizCode(), null, app.getAppCode());
+        return app;
+    }
+    private List<DdcAppBO> visible(List<DdcAppBO> apps) {
+        return ingressAccess.canRead() ? apps : apps.stream().filter(app -> !reserved(app)).toList();
+    }
+    private static boolean reserved(DdcAppBO app) {
+        return DdcTenantIngressAccessPolicy.isReservedApp(app.getBizCode(), app.getAppCode());
     }
     private List<DdcAppBO> filterKeyword(List<DdcAppBO> apps, String keyword) {
         if (!hasText(keyword)) return apps;

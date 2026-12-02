@@ -2,6 +2,7 @@ package top.egon.cola.component.tianshu.admin.repository.impl;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Repository;
@@ -18,6 +19,7 @@ import top.egon.cola.component.tianshu.admin.model.bo.DdcNamespaceBO;
 import top.egon.cola.component.tianshu.admin.model.convertor.DdcNamespaceConverter;
 import top.egon.cola.component.tianshu.admin.model.po.DdcNamespacePO;
 import top.egon.cola.component.tianshu.admin.model.vo.DdcPageResult;
+import top.egon.cola.component.tianshu.admin.model.vo.DdcTenantIngressScopeVO;
 import top.egon.cola.component.tianshu.admin.repository.DdcNamespaceRepository;
 import top.egon.cola.component.tianshu.error.DdcErrorStatus;
 
@@ -26,7 +28,7 @@ import java.util.Optional;
 
 @Slf4j
 @Repository("ddcNamespaceRepository")
-@RequiredArgsConstructor
+@RequiredArgsConstructor(onConstructor_ = @Autowired)
 @Validated
 public class DdcNamespaceRepositoryImpl extends EgonColaRepository<DdcNamespaceMapper, DdcNamespacePO>
         implements DdcNamespaceRepository {
@@ -66,11 +68,16 @@ public class DdcNamespaceRepositoryImpl extends EgonColaRepository<DdcNamespaceM
         return converter.toTargetList(mapper.selectList(tenantId(), bizCode, namespace, namespaceCode));
     }
     @Override public DdcPageResult<DdcNamespaceBO> search(String bizCode, String keyword, PageQuery pageQuery) {
+        return searchVisible(bizCode, keyword, pageQuery, null);
+    }
+
+    @Override public DdcPageResult<DdcNamespaceBO> searchVisible(String bizCode, String keyword, PageQuery pageQuery,
+            DdcTenantIngressScopeVO excludedScope) {
         PageQuery page = pageQuery == null ? PageQuery.defaultPage() : pageQuery;
         List<DdcNamespaceBO> rows = converter.toTargetList(mapper.selectPage(tenantId(), bizCode, keyword,
-                page.offset(), page.pageSize()));
+                page.offset(), page.pageSize(), excludedScope));
         return DdcPageResult.<DdcNamespaceBO>builder().records(rows)
-                .total(mapper.countPage(tenantId(), bizCode, keyword)).pageNo(page.pageNo()).pageSize(page.pageSize()).build();
+                .total(mapper.countPage(tenantId(), bizCode, keyword, excludedScope)).pageNo(page.pageNo()).pageSize(page.pageSize()).build();
     }
     @Override public Optional<DdcNamespaceBO> findActiveById(Long id) {
         return Optional.ofNullable(mapper.selectActiveById(tenantId(), id)).map(converter::toTarget);

@@ -35,6 +35,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static top.egon.cola.component.tianshu.admin.security.ingress.DdcTenantIngressScopeTestFixture.controlScopePolicy;
 
 class DdcPublishTaskQueryServiceTest {
 
@@ -42,12 +43,12 @@ class DdcPublishTaskQueryServiceTest {
     void normalizesFiltersAndUsesRepositoryPageQuery() {
         DdcPublishTaskRepository repository = mock(DdcPublishTaskRepository.class);
         DdcPublishTaskBO task = DdcPublishTaskBO.builder().changeId("change-1").build();
-        when(repository.search(
+        when(repository.searchVisible(
                 eq("infra"), eq("prod"), eq("yuheng"), eq("FAILED"),
-                eq("019"), any(PageQuery.class))).thenReturn(DdcPageResult.<DdcPublishTaskBO>builder()
+                eq("019"), any(PageQuery.class), notNull())).thenReturn(DdcPageResult.<DdcPublishTaskBO>builder()
                 .records(List.of(task)).total(1).pageNo(1).pageSize(10).build());
         DdcPublishTaskQueryService service =
-                new DdcPublishTaskQueryService(repository);
+                new DdcPublishTaskQueryService(repository, controlScopePolicy());
         DdcPublishTaskQueryRequest request = new DdcPublishTaskQueryRequest();
         request.setBizCode(" infra ");
         request.setEnv(" prod ");
@@ -59,9 +60,9 @@ class DdcPublishTaskQueryServiceTest {
 
         assertThat(page.getRecords()).containsExactly(task);
         var pageQuery = org.mockito.ArgumentCaptor.forClass(PageQuery.class);
-        verify(repository).search(
+        verify(repository).searchVisible(
                 eq("infra"), eq("prod"), eq("yuheng"), eq("FAILED"),
-                eq("019"), pageQuery.capture());
+                eq("019"), pageQuery.capture(), notNull());
         assertThat(pageQuery.getValue().pageNo()).isEqualTo(1);
         assertThat(pageQuery.getValue().pageSize()).isEqualTo(10);
     }
@@ -71,7 +72,7 @@ class DdcPublishTaskQueryServiceTest {
         var task = DdcPublishTaskBO.builder().changeId("archive-1").status("SUCCESS")
                 .targetCount(2).ackCount(2).build();
         when(repository.findByChangeId("archive-1")).thenReturn(java.util.Optional.of(task));
-        var service = new DdcPublishTaskQueryService(repository);
+        var service = new DdcPublishTaskQueryService(repository, controlScopePolicy());
         var method = DdcPublishTaskQueryService.class.getMethod("detailResult", String.class);
         Object result = ((java.util.Optional<?>) method.invoke(service, "archive-1")).orElseThrow();
         assertThat(result.getClass().getMethod("getProcessState").invoke(result)).isEqualTo("UNKNOWN");
@@ -185,8 +186,8 @@ class DdcPublishTaskQueryServiceTest {
 
     @Test void allGetQueriesShareProjectionAndRemainReadOnly() throws Exception {
         var f = new NativeFixture();
-        when(f.tasks.findAll()).thenReturn(List.of(f.task));
-        when(f.tasks.search(any(), any(), any(), any(), any(), any())).thenReturn(DdcPageResult.<DdcPublishTaskBO>builder()
+        when(f.tasks.findAllVisible(notNull())).thenReturn(List.of(f.task));
+        when(f.tasks.searchVisible(any(), any(), any(), any(), any(), any(), notNull())).thenReturn(DdcPageResult.<DdcPublishTaskBO>builder()
                 .records(List.of(f.task)).total(1).pageNo(1).pageSize(10).build());
         assertThat(f.service.listResults().getFirst().getProcessState()).isEqualTo("APPLIED");
         assertThat(f.service.pageResults(null, new PageQuery(1, 10)).getRecords().getFirst().getProcessState()).isEqualTo("APPLIED");
@@ -257,7 +258,7 @@ class DdcPublishTaskQueryServiceTest {
             MDC.put("tenantId", "101"); MDC.put("userId", "user:operator");
             var beans = new StaticListableBeanFactory(); beans.addBean("reader", reader);
             service = new DdcPublishTaskQueryService(tasks, items, versions, receipts, boots, Mappers.getMapper(DdcPublishTaskResultConverter.class),
-                    factory, registry, beans.getBeanProvider(DdcPublishTaskQueryService.WorkloadObservationReader.class), Clock.fixed(now, ZoneOffset.UTC), json);
+                    factory, registry, beans.getBeanProvider(DdcPublishTaskQueryService.WorkloadObservationReader.class), Clock.fixed(now, ZoneOffset.UTC), json, controlScopePolicy(registry));
         }
         WorkloadViewVO view() {
             var incarnations = pods.stream().filter(p -> p.containerId() != null && p.startedAt() != null && "Running".equals(p.phase()))

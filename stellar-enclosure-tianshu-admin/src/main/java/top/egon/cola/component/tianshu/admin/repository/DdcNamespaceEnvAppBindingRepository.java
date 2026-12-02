@@ -8,6 +8,7 @@ import top.egon.cola.component.common.core.pojo.PageQuery;
 import top.egon.cola.component.common.mybatis.model.EgonColaModelValidationGroups;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcNamespaceEnvAppBindingBO;
 import top.egon.cola.component.tianshu.admin.model.vo.DdcPageResult;
+import top.egon.cola.component.tianshu.admin.model.vo.DdcTenantIngressScopeVO;
 
 import java.util.List;
 import java.util.Map;
@@ -34,8 +35,15 @@ public interface DdcNamespaceEnvAppBindingRepository {
     @Validated(EgonColaModelValidationGroups.Query.class)
     List<DdcNamespaceEnvAppBindingBO> findAll(String bizCode, String namespaceCode, String envCode, String appCode);
     @Validated(EgonColaModelValidationGroups.Query.class)
+    List<DdcNamespaceEnvAppBindingBO> findAllVisible(String bizCode, String namespaceCode, String envCode, String appCode,
+            DdcTenantIngressScopeVO excludedScope);
+    @Validated(EgonColaModelValidationGroups.Query.class)
     DdcPageResult<DdcNamespaceEnvAppBindingBO> search(String bizCode, String namespaceCode, String envCode,
             String appCode, PageQuery pageQuery);
+    @Validated(EgonColaModelValidationGroups.Query.class)
+    DdcPageResult<DdcNamespaceEnvAppBindingBO> searchVisible(String bizCode, String namespaceCode, String envCode,
+            String appCode, PageQuery pageQuery,
+            DdcTenantIngressScopeVO excludedScope);
     @Validated(EgonColaModelValidationGroups.Query.class)
     List<String> findVisibleNamespaceCodes(String bizCode, String envCode, String appCode);
     @Validated(EgonColaModelValidationGroups.Query.class)

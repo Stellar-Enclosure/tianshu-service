@@ -6,6 +6,7 @@ import org.springframework.validation.annotation.Validated;
 import top.egon.cola.component.common.mybatis.business.EgonColaTenantIdProvider;
 import top.egon.cola.component.common.mybatis.extension.EgonColaMapper;
 import top.egon.cola.component.tianshu.admin.model.po.DdcNamespaceEnvAppBindingPO;
+import top.egon.cola.component.tianshu.admin.model.vo.DdcTenantIngressScopeVO;
 
 import java.util.List;
 import java.util.Map;
@@ -47,14 +48,17 @@ public interface DdcNamespaceEnvAppBindingMapper extends EgonColaMapper<DdcNames
             @Param("enabled") Boolean enabled);
     List<DdcNamespaceEnvAppBindingPO> selectJoinedList(@Param("tenantId") Long tenantId,
             @Param("bizCode") String bizCode, @Param("namespaceCode") String namespaceCode,
-            @Param("envCode") String envCode, @Param("appCode") String appCode);
+            @Param("envCode") String envCode, @Param("appCode") String appCode,
+            @Param("excludedScope") DdcTenantIngressScopeVO excludedScope);
     List<DdcNamespaceEnvAppBindingPO> selectJoinedPage(@Param("tenantId") Long tenantId,
             @Param("bizCode") String bizCode, @Param("namespaceCode") String namespaceCode,
             @Param("envCode") String envCode, @Param("appCode") String appCode,
-            @Param("offset") long offset, @Param("limit") int limit);
+            @Param("offset") long offset, @Param("limit") int limit,
+            @Param("excludedScope") DdcTenantIngressScopeVO excludedScope);
     long countJoinedPage(@Param("tenantId") Long tenantId, @Param("bizCode") String bizCode,
             @Param("namespaceCode") String namespaceCode, @Param("envCode") String envCode,
-            @Param("appCode") String appCode);
+            @Param("appCode") String appCode,
+            @Param("excludedScope") DdcTenantIngressScopeVO excludedScope);
     List<String> selectVisibleNamespaceCodes(@Param("tenantId") Long tenantId,
             @Param("bizCode") String bizCode, @Param("envCode") String envCode,
             @Param("appCode") String appCode);

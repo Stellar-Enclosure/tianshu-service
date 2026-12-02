@@ -20,6 +20,7 @@ import top.egon.cola.component.tianshu.admin.model.bo.DdcPublishTaskBO;
 import top.egon.cola.component.tianshu.admin.model.convertor.DdcPublishTaskConverter;
 import top.egon.cola.component.tianshu.admin.model.po.DdcPublishTaskPO;
 import top.egon.cola.component.tianshu.admin.model.vo.DdcPageResult;
+import top.egon.cola.component.tianshu.admin.model.vo.DdcTenantIngressScopeVO;
 import top.egon.cola.component.tianshu.admin.repository.DdcPublishTaskRepository;
 
 import java.time.LocalDateTime;
@@ -69,16 +70,26 @@ public class DdcPublishTaskRepositoryImpl extends EgonColaRepository<DdcPublishT
         return mapper.resetNativeForRetry(tenantId(), task, operator, changedAt, actor(), auditTime());
     }
     @Override public List<DdcPublishTaskBO> findAll() {
-        return converter.toTargetList(mapper.selectAll(tenantId()));
+        return findAllVisible(null);
+    }
+
+    @Override public List<DdcPublishTaskBO> findAllVisible(DdcTenantIngressScopeVO excludedScope) {
+        return converter.toTargetList(mapper.selectAll(tenantId(), excludedScope));
     }
     @Override public DdcPageResult<DdcPublishTaskBO> search(String bizCode, String env, String appCode,
             String status, String changeId, PageQuery pageQuery) {
+        return searchVisible(bizCode, env, appCode, status, changeId, pageQuery, null);
+    }
+
+    @Override public DdcPageResult<DdcPublishTaskBO> searchVisible(String bizCode, String env, String appCode,
+            String status, String changeId, PageQuery pageQuery,
+            DdcTenantIngressScopeVO excludedScope) {
         PageQuery page = pageQuery == null ? PageQuery.defaultPage() : pageQuery;
         Long tenant = tenantId();
         List<DdcPublishTaskBO> records = converter.toTargetList(mapper.selectSearch(tenant, bizCode, env,
-                appCode, status, changeId, page.offset(), page.pageSize()));
+                appCode, status, changeId, page.offset(), page.pageSize(), excludedScope));
         return DdcPageResult.<DdcPublishTaskBO>builder().records(records)
-                .total(mapper.countSearch(tenant, bizCode, env, appCode, status, changeId))
+                .total(mapper.countSearch(tenant, bizCode, env, appCode, status, changeId, excludedScope))
                 .pageNo(page.pageNo()).pageSize(page.pageSize()).build();
     }
 

@@ -29,6 +29,7 @@ import top.egon.cola.component.tianshu.admin.repository.DdcConfigItemRepository;
 import top.egon.cola.component.tianshu.admin.repository.DdcConfigVersionRepository;
 import top.egon.cola.component.tianshu.admin.repository.DdcPublishTaskRepository;
 import top.egon.cola.component.tianshu.admin.security.tenancy.DdcTenantContextDTO;
+import top.egon.cola.component.tianshu.admin.security.ingress.DdcTenantIngressAccessPolicy;
 import top.egon.cola.component.tianshu.admin.security.tenancy.DdcTenantRegistry;
 import top.egon.cola.component.tianshu.admin.service.config.DdcYamlConfigValidator;
 import top.egon.cola.component.tianshu.format.DdcChecksum;
@@ -63,9 +64,26 @@ public class DdcPublishService {
     @Qualifier("ddcConfigManifestFactory") private final DdcConfigManifestFactory manifests;
     @Qualifier("ddcConfigPublicationPolicyResolver") private final DdcConfigManifestFactory.PublicationPolicyResolver policies;
     @Qualifier("ddcTenantRegistry") private final DdcTenantRegistry tenants;
+    private final DdcTenantIngressAccessPolicy ingressAccess;
+
+    public DdcPublishResultVO publishById(String configPublicId, @Valid DdcPublishRequest request, String operator) {
+        var item = items.findByPublicId(configPublicId)
+                .orElseThrow(() -> new DdcAdminException("config item not found"));
+        ingressAccess.requirePublish(item);
+        request.setBizCode(item.getBizCode());
+        request.setAppCode(item.getAppCode());
+        request.setEnv(item.getEnv());
+        request.setResourceName(item.getResourceName());
+        request.setFormat(item.getFormat());
+        return publish(request, operator);
+    }
 
     public DdcPublishResultVO publish(@Valid DdcPublishRequest request, String operator) {
         long startedAt = System.nanoTime();
+        if (request != null) {
+            ingressAccess.requirePublish(request.getBizCode(), request.getEnv(), request.getAppCode(),
+                    request.getResourceName(), request.getFormat());
+        }
         validate(request);
         var tenant = currentTenant();
         long timeout = timeout(request.getTimeoutMs());
@@ -73,6 +91,8 @@ public class DdcPublishService {
             var result = transaction.execute(status -> prepare(tenant, request, timeout, operator, startedAt));
             if (result == null) { throw new DdcAdminException("TIANSHU_CONFIG_PUBLICATION_UNAVAILABLE"); }
             return DdcPublishResultVO.from(result);
+        } catch (DdcTenantIngressAccessPolicy.Forbidden denied) {
+            throw denied;
         } catch (RuntimeException uncertain) {
             // REQUIRES_NEW reads the committed primary outcome; no guessed failure can overwrite a committed task.
             var committed = recovery.findCommitted(request.getChangeId());
@@ -89,6 +109,7 @@ public class DdcPublishService {
                 request.getEnv(), request.getAppCode(), request.getResourceName())
                 .orElseThrow(() -> new DdcAdminException("config item not found"));
         requireOwned(tenant, config);
+        ingressAccess.requirePublish(config);
         var existing = tasks.findByChangeId(request.getChangeId());
         if (existing.isPresent()) {
             validateReplay(tenant, existing.get(), request, timeout);
@@ -139,10 +160,13 @@ public class DdcPublishService {
         var tenant = currentTenant();
         var task = transaction.execute(status -> {
             var hint = tasks.findByChangeId(changeId).orElseThrow(() -> new DdcAdminException("publish task not found"));
+            ingressAccess.requirePublish(hint);
             var config = items.findForPublishByBizCodeAndEnvAndAppCodeAndResourceName(hint.getBizCode(), hint.getEnv(),
                     hint.getAppCode(), hint.getResourceName()).orElseThrow(() -> new DdcAdminException("config item not found"));
             requireOwned(tenant, config);
+            ingressAccess.requirePublish(config);
             var current = tasks.findForUpdateByChangeId(changeId).orElseThrow(() -> new DdcAdminException("publish task not found"));
+            ingressAccess.requirePublish(current);
             if (!DdcPendingPublishDispatcher.isNative(current) || !Objects.equals(current.getTenantId(), tenant.tenantId())
                     || !Objects.equals(current.getConfigItemId(), config.getId())
                     || !Objects.equals(config.getPublishedVersion(), current.getTargetVersion())
@@ -183,6 +207,7 @@ public class DdcPublishService {
     }
 
     private void validateReplay(DdcTenantContextDTO tenant, DdcPublishTaskBO task, DdcPublishRequest request, long timeout) {
+        ingressAccess.requirePublish(task);
         if (!DdcPendingPublishDispatcher.isNative(task) || !Objects.equals(task.getTenantId(), tenant.tenantId())
                 || !Objects.equals(task.getBizCode(), request.getBizCode()) || !Objects.equals(task.getEnv(), request.getEnv())
                 || !Objects.equals(task.getAppCode(), request.getAppCode()) || !Objects.equals(task.getResourceName(), request.getResourceName())

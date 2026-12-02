@@ -6,10 +6,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider;
 import org.springframework.core.type.filter.AnnotationTypeFilter;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 import top.egon.cola.component.tianshu.admin.internal.controller.DdcConfigDeliveryController;
+import top.egon.cola.component.tianshu.admin.config.DdcTenantIngressProperties;
+import top.egon.cola.component.tianshu.admin.controller.config.DdcTenantIngressLeaseController;
 import top.egon.cola.component.tianshu.admin.model.vo.DdcPublicI18nBundleResult;
 import top.egon.cola.component.tianshu.admin.model.vo.DdcInstanceWorkloadVO;
 import top.egon.cola.component.tianshu.admin.security.config.DdcConfigWorkloadVerifier;
@@ -96,7 +99,7 @@ class PermissionProducerCoverageTest {
         var scanner = new ClassPathScanningCandidateComponentProvider(false);
         var environment = new org.springframework.core.env.StandardEnvironment();
         environment.getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource("producer-coverage",
-                Map.of("egon.cola.platform.tianquan.jianshen.enabled", "true")));
+                Map.of("egon.cola.platform.tianquan.jianshen.enabled", "true", DdcTenantIngressProperties.ON, "true")));
         scanner.setEnvironment(environment);
         scanner.addIncludeFilter(new AnnotationTypeFilter(RestController.class));
         var mappings = new Mappings();
@@ -121,20 +124,44 @@ class PermissionProducerCoverageTest {
                 if (methods.contains("GET")) methods.add("HEAD");
                 assertThat(strings(exported.target().get("methods"))).containsExactlyInAnyOrderElementsOf(methods);
                 walk(method.getGenericReturnType(), true, resources, fields, external, new HashSet<>());
-                for (Type parameter : method.getGenericParameterTypes()) {
-                    walk(parameter, false, resources, fields, external, new HashSet<>());
+                for (var parameter : method.getParameters()) {
+                    if (!parameter.isAnnotationPresent(RequestAttribute.class)) {
+                        walk(parameter.getParameterizedType(), false, resources, fields, external, new HashSet<>());
+                    }
                 }
             }
         }
-        // The ordinary managed API and reachable-field coverage stays exact and unchanged.
-        assertThat(apiKeys).hasSize(97);
-        assertThat(apiKeys.addAll(CONFIG_PROTOCOL_API_KEYS)).isTrue();
         assertThat(apiKeys).hasSize(99);
+        assertThat(apiKeys.addAll(CONFIG_PROTOCOL_API_KEYS)).isTrue();
+        assertThat(apiKeys).hasSize(101);
         assertThat(resources.values().stream().filter(value -> value.type() == ResourceType.API)
                 .map(PermissionManifest.ResourceDefinition::key).toList()).containsExactlyInAnyOrderElementsOf(apiKeys);
         assertThat(resources.values().stream().filter(value -> value.type() == ResourceType.FIELD)
                 .map(PermissionManifest.ResourceDefinition::key).toList()).containsExactlyInAnyOrderElementsOf(fields);
         assertThat(external).containsExactlyInAnyOrderElementsOf(EXTERNAL_CONTRACTS);
+    }
+
+    @Test
+    void tenantIngressExportContainsTheDedicatedCodesAndSeparateConnectorBoundaries() throws Exception {
+        var fragments = fragments();
+        assertThat(fragments.stream().flatMap(fragment -> fragment.permissionDefinitions().stream())
+                .map(PermissionManifest.PermissionDefinition::code).filter(code -> code.startsWith("TIANSHU_TENANT_INGRESS_")))
+                .containsExactlyInAnyOrder(DdcPermissionCodes.TENANT_INGRESS_READ,
+                        DdcPermissionCodes.TENANT_INGRESS_WRITE, DdcPermissionCodes.TENANT_INGRESS_PUBLISH);
+        var resources = new TreeMap<String, PermissionManifest.ResourceDefinition>();
+        fragments.forEach(fragment -> fragment.resources().forEach(resource -> resources.put(resource.key(), resource)));
+        var config = resources.get("tianshu.api.tenantIngress.config");
+        assertThat(config.access()).isEqualTo(ResourceAccess.PUBLIC);
+        assertThat(config.target()).containsEntry("paths", List.of("/internal/public/tenant-ingress/config/{app}.js"))
+                .containsEntry("methods", List.of("GET", "HEAD"));
+        assertThat(config.oauthScopes()).isEmpty();
+
+        var feed = resources.get("tianshu.api.tenantIngress.snapshotLeases");
+        assertThat(feed.access()).isEqualTo(ResourceAccess.INTERNAL);
+        assertThat(feed.target()).containsEntry("paths", List.of(DdcTenantIngressLeaseController.PATH))
+                .containsEntry("methods", List.of("POST"));
+        assertThat(feed.allowedPrincipals()).containsExactly(PermissionManifest.PrincipalType.SERVICE);
+        assertThat(feed.oauthScopes()).containsExactly(DdcTenantIngressProperties.SNAPSHOT_SCOPE);
     }
 
     @Test

@@ -2,6 +2,7 @@ package top.egon.cola.component.tianshu.admin.repository.impl;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Repository;
@@ -19,6 +20,7 @@ import top.egon.cola.component.tianshu.admin.model.bo.DdcAppBO;
 import top.egon.cola.component.tianshu.admin.model.convertor.DdcAppConverter;
 import top.egon.cola.component.tianshu.admin.model.po.DdcAppPO;
 import top.egon.cola.component.tianshu.admin.model.vo.DdcPageResult;
+import top.egon.cola.component.tianshu.admin.model.vo.DdcTenantIngressScopeVO;
 import top.egon.cola.component.tianshu.admin.repository.DdcAppRepository;
 
 import java.util.List;
@@ -26,7 +28,7 @@ import java.util.Optional;
 
 @Slf4j
 @Repository("ddcAppRepository")
-@RequiredArgsConstructor
+@RequiredArgsConstructor(onConstructor_ = @Autowired)
 @Validated
 public class DdcAppRepositoryImpl extends EgonColaRepository<DdcAppMapper, DdcAppPO> implements DdcAppRepository {
     @Qualifier("ddcAppMapper") private final DdcAppMapper mapper;
@@ -72,11 +74,17 @@ public class DdcAppRepositoryImpl extends EgonColaRepository<DdcAppMapper, DdcAp
     }
     @Override public DdcPageResult<DdcAppBO> search(String bizCode, String namespaceCode, String env, String keyword,
             Boolean enabled, PageQuery pageQuery) {
+        return searchVisible(bizCode, namespaceCode, env, keyword, enabled, pageQuery, null);
+    }
+
+    @Override public DdcPageResult<DdcAppBO> searchVisible(String bizCode, String namespaceCode, String env, String keyword,
+            Boolean enabled, PageQuery pageQuery,
+            DdcTenantIngressScopeVO excludedScope) {
         PageQuery page = pageQuery == null ? PageQuery.defaultPage() : pageQuery;
         List<DdcAppBO> rows = converter.toTargetList(mapper.selectPage(tenantId(), bizCode, namespaceCode, env,
-                keyword, enabled, page.offset(), page.pageSize()));
+                keyword, enabled, page.offset(), page.pageSize(), excludedScope));
         return DdcPageResult.<DdcAppBO>builder().records(rows)
-                .total(mapper.countPage(tenantId(), bizCode, namespaceCode, env, keyword, enabled))
+                .total(mapper.countPage(tenantId(), bizCode, namespaceCode, env, keyword, enabled, excludedScope))
                 .pageNo(page.pageNo()).pageSize(page.pageSize()).build();
     }
     @Override public Optional<DdcAppBO> findActiveById(Long id) {

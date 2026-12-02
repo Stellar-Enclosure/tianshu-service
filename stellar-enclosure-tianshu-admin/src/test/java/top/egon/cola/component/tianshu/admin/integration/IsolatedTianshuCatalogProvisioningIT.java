@@ -1,5 +1,6 @@
 package top.egon.cola.component.tianshu.admin.integration;
 
+import top.egon.cola.component.tianshu.admin.security.ingress.DdcTenantIngressAccessPolicy;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.DeserializationFeature;
@@ -110,6 +111,7 @@ import top.egon.cola.component.tianshu.admin.service.metadata.DdcAppService;
 import top.egon.cola.component.tianshu.admin.service.metadata.DdcScopeGate;
 import top.egon.cola.component.tianshu.admin.service.metadata.DdcNamespaceEnvAppBindingService;
 import static org.junit.jupiter.api.Assertions.*;
+import static top.egon.cola.component.tianshu.admin.security.ingress.DdcTenantIngressScopeTestFixture.controlScopePolicy;
 
 /** Tianshu-owned test entrance; ordinary tests never open a database or listener. */
 public class IsolatedTianshuCatalogProvisioningIT {
@@ -548,6 +550,9 @@ public class IsolatedTianshuCatalogProvisioningIT {
             DdcNamespaceRepositoryImpl.class, DdcNamespaceEnvAppBindingRepositoryImpl.class,
             DdcBizService.class, DdcAppService.class, DdcScopeGate.class, DdcNamespaceEnvAppBindingService.class})
     public static class TianshuPersistenceConfiguration {
+        @Bean("ddcTenantIngressAccessPolicy")
+        DdcTenantIngressAccessPolicy ingressAccess() { return controlScopePolicy(); }
+
         @Bean("jacksonObjectMapper") ObjectMapper mapper() { return strictMapper(); }
 
         @Bean("egonColaShardingLogicalDataSourceFactory")

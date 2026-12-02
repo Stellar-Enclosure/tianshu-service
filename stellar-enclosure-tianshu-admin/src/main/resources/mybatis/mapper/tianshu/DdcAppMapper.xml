@@ -56,6 +56,9 @@
                           AND b.enabled = true AND b.deleted_at IS NULL AND n.enabled = true AND n.deleted_at IS NULL
                           AND n.biz_code = a.biz_code AND n.namespace_code = #{namespaceCode})
         </if>
+        <if test="excludedScope != null">
+            AND NOT (a.biz_code = #{excludedScope.bizCode} AND a.app_code = #{excludedScope.appCode})
+        </if>
     </sql>
     <select id="selectPage" resultMap="DdcAppPOResultMap">SELECT <include refid="Columns"/> FROM ddc_app a
         WHERE <include refid="PageWhere"/> ORDER BY a.biz_code, a.app_code, a.id LIMIT #{limit} OFFSET #{offset}</select>

@@ -28,6 +28,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static top.egon.cola.component.tianshu.admin.security.ingress.DdcTenantIngressScopeTestFixture.controlScopePolicy;
 
 class DdcNamespaceEnvAppBindingServiceTest {
     private DdcNamespaceEnvAppBindingRepository bindingRepository;
@@ -43,7 +44,7 @@ class DdcNamespaceEnvAppBindingServiceTest {
         appRepository = mock(DdcAppRepository.class);
         envRepository = mock(DdcEnvRepository.class);
         service = new DdcNamespaceEnvAppBindingService(bindingRepository, namespaceRepository, appRepository,
-                envRepository, new DdcNamespaceEnvAppBindingResultConverterImpl());
+                envRepository, new DdcNamespaceEnvAppBindingResultConverterImpl(), controlScopePolicy());
     }
 
     @Test
@@ -81,7 +82,7 @@ class DdcNamespaceEnvAppBindingServiceTest {
         DdcNamespaceEnvAppBindingBO row = DdcNamespaceEnvAppBindingBO.builder().publicId("binding-1")
                 .bizCode("infra").namespacePublicId("ns-ops").namespaceCode("ops").envCode("prod")
                 .appPublicId("app-ge").appCode("ge").appName("Gateway Engine").enabled(true).build();
-        when(bindingRepository.search(eq("infra"), eq("ops"), eq("prod"), eq("ge"), any()))
+        when(bindingRepository.searchVisible(eq("infra"), eq("ops"), eq("prod"), eq("ge"), any(), any()))
                 .thenReturn(DdcPageResult.<DdcNamespaceEnvAppBindingBO>builder().records(List.of(row))
                         .total(1).pageNo(1).pageSize(10).build());
 
@@ -91,7 +92,7 @@ class DdcNamespaceEnvAppBindingServiceTest {
         assertThat(page.getRecords()).containsExactly(new DdcNamespaceEnvAppBindingVO(
                 "binding-1", "infra", "ns-ops", "ops", "prod", "app-ge", "ge", "Gateway Engine", true));
         assertThat(page.getTotal()).isEqualTo(1);
-        verify(bindingRepository).search(eq("infra"), eq("ops"), eq("prod"), eq("ge"), any());
+        verify(bindingRepository).searchVisible(eq("infra"), eq("ops"), eq("prod"), eq("ge"), any(), any());
         verifyNoInteractions(namespaceRepository, appRepository);
     }
 

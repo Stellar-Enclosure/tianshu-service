@@ -73,18 +73,10 @@ class DdcConfigControllerTest {
 
     @Test
     void publishAcceptsCallerChangeIdExpectedVersionAndTimeout() throws Exception {
-        DdcConfigVO config = new DdcConfigVO();
-        config.setId("cfg1");
-        config.setBizCode("default");
-        config.setAppCode("demo");
-        config.setEnv("dev");
-        config.setResourceName("application.yml");
-        config.setFormat("YAML");
-        when(configService.get("cfg1")).thenReturn(config);
         DdcPublishResultVO result = new DdcPublishResultVO();
         result.setChangeId("01919f66-7e0e-7a1a-8000-000000000001");
         result.setStatus("SUCCESS");
-        when(publishService.publish(
+        when(publishService.publishById(eq("cfg1"),
                 any(DdcPublishRequest.class),
                 eq("user:controller-test [requested=tester]")
         ))

@@ -11,6 +11,7 @@ import top.egon.cola.component.tianshu.admin.config.DdcServiceObservationBinding
 import top.egon.cola.component.tianshu.admin.model.vo.DdcServiceObservationBindingVO;
 import top.egon.cola.component.tianshu.admin.model.vo.DdcServiceObservationViewVO;
 import top.egon.cola.component.tianshu.admin.repository.DdcServiceObservationRepository;
+import top.egon.cola.component.tianshu.admin.security.ingress.DdcTenantIngressAccessPolicy;
 import top.egon.cola.component.tianshu.admin.security.tenancy.DdcTenantContextDTO;
 import top.egon.cola.component.tianshu.admin.security.tenancy.DdcTenantRegistry;
 import org.springframework.stereotype.Service;
@@ -86,6 +87,7 @@ public class DdcManagementFacade {
     @Qualifier("ddcServiceObservationRepository") private final DdcServiceObservationRepository serviceObservations;
     @Qualifier("ddcTenantRegistry") private final DdcTenantRegistry tenants;
     @Qualifier("ddcPublishClock") private final Clock clock;
+    private final DdcTenantIngressAccessPolicy ingressAccess;
 
     public Optional<DdcManagementBiz> getBiz(DdcManagementBizLookup lookup) {
         require(lookup, "business lookup");
@@ -239,17 +241,32 @@ public class DdcManagementFacade {
         command.setExpectedVersion(request.expectedVersion());
         command.setTimeoutMs(request.timeoutMs());
         publishService.publish(command, request.operator());
-        return result(getPublishTask(request.changeId()));
+        return publishResult(request.changeId());
     }
 
     public DdcManagementPublishTask getPublishTask(String changeId) {
+        DdcPublishTaskBO task = readTask(changeId);
+        ingressAccess.requireRead(task);
+        return managementTask(task);
+    }
+
+    private DdcManagementPublishResult publishResult(String changeId) {
+        DdcPublishTaskBO task = readTask(changeId);
+        ingressAccess.requirePublish(task);
+        return result(managementTask(task));
+    }
+
+    private DdcPublishTaskBO readTask(String changeId) {
         requireText(changeId, "changeId");
-        DdcPublishTaskBO task = publishTaskRepository.findByChangeId(changeId)
+        return publishTaskRepository.findByChangeId(changeId)
                 .orElseThrow(() -> new DdcAdminException(
                         DdcManagementErrorCode.PUBLISH_TASK_NOT_FOUND
                 ));
+    }
+
+    private DdcManagementPublishTask managementTask(DdcPublishTaskBO task) {
         List<DdcManagementPublishTarget> targets =
-                publishAckRepository.findByChangeId(changeId).stream()
+                publishAckRepository.findByChangeId(task.getChangeId()).stream()
                         .sorted(Comparator
                                 .comparing(DdcPublishAckBO::getInstanceId)
                                 .thenComparing(
@@ -279,7 +296,7 @@ public class DdcManagementFacade {
 
     public DdcManagementPublishResult retry(String changeId) {
         publishService.retry(changeId);
-        return result(getPublishTask(changeId));
+        return publishResult(changeId);
     }
 
     /** 使用可信操作者重试发布任务。 / Retries a publication task with a trusted operator. */
@@ -290,7 +307,7 @@ public class DdcManagementFacade {
                 requireText(changeId, "changeId"),
                 requireText(operator, "operator")
         );
-        return result(getPublishTask(changeId));
+        return publishResult(changeId);
     }
 
     /**

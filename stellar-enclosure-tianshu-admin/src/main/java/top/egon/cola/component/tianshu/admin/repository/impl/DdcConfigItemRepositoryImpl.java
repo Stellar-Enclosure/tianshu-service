@@ -2,6 +2,7 @@ package top.egon.cola.component.tianshu.admin.repository.impl;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Repository;
@@ -18,6 +19,7 @@ import top.egon.cola.component.tianshu.admin.model.bo.DdcConfigItemBO;
 import top.egon.cola.component.tianshu.admin.model.convertor.DdcConfigItemConverter;
 import top.egon.cola.component.tianshu.admin.model.po.DdcConfigItemPO;
 import top.egon.cola.component.tianshu.admin.model.vo.DdcPageResult;
+import top.egon.cola.component.tianshu.admin.model.vo.DdcTenantIngressScopeVO;
 import top.egon.cola.component.tianshu.admin.repository.DdcConfigItemRepository;
 
 import java.time.LocalDateTime;
@@ -27,7 +29,7 @@ import java.util.Optional;
 
 @Slf4j
 @Repository("ddcConfigItemRepository")
-@RequiredArgsConstructor
+@RequiredArgsConstructor(onConstructor_ = @Autowired)
 @Validated
 public class DdcConfigItemRepositoryImpl extends EgonColaRepository<DdcConfigItemMapper, DdcConfigItemPO>
         implements DdcConfigItemRepository {
@@ -82,19 +84,31 @@ public class DdcConfigItemRepositoryImpl extends EgonColaRepository<DdcConfigIte
 
     @Override public List<DdcConfigItemBO> search(String bizCode, String namespaceCode, String env, String appCode,
             String resourceName, boolean includeDeleted) {
+        return searchVisible(bizCode, namespaceCode, env, appCode, resourceName, includeDeleted, null);
+    }
+
+    @Override public List<DdcConfigItemBO> searchVisible(String bizCode, String namespaceCode, String env, String appCode,
+            String resourceName, boolean includeDeleted,
+            DdcTenantIngressScopeVO excludedScope) {
         return converter.toTargetList(mapper.selectSearch(tenantId(), bizCode, namespaceCode, env,
-                appCode, resourceName, includeDeleted));
+                appCode, resourceName, includeDeleted, excludedScope));
     }
 
     @Override public DdcPageResult<DdcConfigItemBO> search(String bizCode, String namespaceCode, String env,
             String appCode, String resourceName, boolean includeDeleted, PageQuery pageQuery) {
+        return searchVisible(bizCode, namespaceCode, env, appCode, resourceName, includeDeleted, pageQuery, null);
+    }
+
+    @Override public DdcPageResult<DdcConfigItemBO> searchVisible(String bizCode, String namespaceCode, String env,
+            String appCode, String resourceName, boolean includeDeleted, PageQuery pageQuery,
+            DdcTenantIngressScopeVO excludedScope) {
         PageQuery page = pageQuery == null ? PageQuery.defaultPage() : pageQuery;
         Long trustedTenantId = tenantId();
         List<DdcConfigItemBO> records = converter.toTargetList(mapper.selectPage(trustedTenantId, bizCode,
-                namespaceCode, env, appCode, resourceName, includeDeleted, page.offset(), page.pageSize()));
+                namespaceCode, env, appCode, resourceName, includeDeleted, page.offset(), page.pageSize(), excludedScope));
         return DdcPageResult.<DdcConfigItemBO>builder().records(records)
                 .total(mapper.countPage(trustedTenantId, bizCode, namespaceCode, env,
-                        appCode, resourceName, includeDeleted))
+                        appCode, resourceName, includeDeleted, excludedScope))
                 .pageNo(page.pageNo()).pageSize(page.pageSize()).build();
     }
 

@@ -48,6 +48,9 @@
         <if test="bizCode != null and bizCode != ''">AND biz_code = #{bizCode}</if>
         <if test="keyword != null and keyword != ''">AND (lower(namespace_code) LIKE lower(concat('%', #{keyword}, '%'))
             OR lower(namespace) LIKE lower(concat('%', #{keyword}, '%')))</if>
+        <if test="excludedScope != null">
+            AND NOT (biz_code = #{excludedScope.bizCode} AND namespace_code = #{excludedScope.namespaceCode})
+        </if>
     </sql>
     <select id="selectList" resultMap="DdcNamespacePOResultMap">SELECT <include refid="Columns"/> FROM ddc_namespace
         WHERE <include refid="ListWhere"/> ORDER BY biz_code, namespace_code, id</select>

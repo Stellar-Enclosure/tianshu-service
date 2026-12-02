@@ -38,6 +38,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static top.egon.cola.component.tianshu.admin.security.ingress.DdcTenantIngressScopeTestFixture.controlScopePolicy;
 
 @org.springframework.context.annotation.Import(top.egon.cola.component.tianshu.admin.config.DdcTransportSliceTestConfiguration.class)
 @WebMvcTest(DdcAppController.class)
@@ -104,7 +105,7 @@ class DdcAppControllerTest {
         DdcNamespaceEnvAppBindingRepository bindingRepository = mock(DdcNamespaceEnvAppBindingRepository.class);
         DdcNamespaceEnvAppBindingService bindingService = mock(DdcNamespaceEnvAppBindingService.class);
         DdcScopeGate scopeGate = mock(DdcScopeGate.class);
-        DdcAppService service = new DdcAppService(scopeGate, appRepository, bizRepository, bindingRepository, bindingService);
+        DdcAppService service = new DdcAppService(scopeGate, appRepository, bizRepository, bindingRepository, bindingService, controlScopePolicy());
         when(bizRepository.existsByBizCode("pay-biz")).thenReturn(true);
         when(appRepository.existsByAppCode("shared-app")).thenReturn(true);
         assertThatThrownBy(() -> service.save(app("shared-app")))

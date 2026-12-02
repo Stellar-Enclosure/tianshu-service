@@ -9,6 +9,7 @@ import top.egon.cola.component.common.core.pojo.PageQuery;
 import top.egon.cola.component.common.mybatis.model.EgonColaModelValidationGroups;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcAppBO;
 import top.egon.cola.component.tianshu.admin.model.vo.DdcPageResult;
+import top.egon.cola.component.tianshu.admin.model.vo.DdcTenantIngressScopeVO;
 
 import java.util.List;
 import java.util.Optional;
@@ -51,6 +52,10 @@ public interface DdcAppRepository {
     @Validated(EgonColaModelValidationGroups.Query.class)
     DdcPageResult<DdcAppBO> search(String bizCode, String namespaceCode, String env, String keyword,
             Boolean enabled, PageQuery pageQuery);
+    @Validated(EgonColaModelValidationGroups.Query.class)
+    DdcPageResult<DdcAppBO> searchVisible(String bizCode, String namespaceCode, String env, String keyword,
+            Boolean enabled, PageQuery pageQuery,
+            DdcTenantIngressScopeVO excludedScope);
     @Validated(EgonColaModelValidationGroups.Query.class)
     Optional<DdcAppBO> findActiveById(@NotNull(groups = EgonColaModelValidationGroups.Query.class)
             @Positive(groups = EgonColaModelValidationGroups.Query.class) Long id);

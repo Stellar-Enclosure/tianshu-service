@@ -112,6 +112,12 @@
                   AND b.env_code = c.env
             )
         </if>
+        <if test="excludedScope != null">
+            AND NOT (c.biz_code IS NOT DISTINCT FROM #{excludedScope.bizCode}
+                     AND c.env IS NOT DISTINCT FROM #{excludedScope.env}
+                     AND c.app_code IS NOT DISTINCT FROM #{excludedScope.appCode}
+                     AND c.config_key IS NOT DISTINCT FROM #{excludedScope.resourceName})
+        </if>
     </sql>
 
     <select id="selectSearch" resultMap="DdcConfigItemPOResultMap">
