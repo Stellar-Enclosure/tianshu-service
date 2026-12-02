@@ -89,6 +89,32 @@ class DdcPublishTaskQueryServiceTest {
                 .isEqualTo(List.class);
     }
 
+    @Test void reservedIngressTaskKeepsPerTenantProgress() throws Exception {
+        var f = new NativeFixture();
+        f.task.setBizCode("xingyuan").setAppCode("tenant-ingress").setEnv("test")
+                .setNamespace("platform-tenant-ingress").setPublishMode("ASYNC").setAttemptCount(1).setStatus("PUBLISHING");
+        var evidence = f.json.createObjectNode().put("schemaVersion", 1).put("kind", "TENANT_INGRESS");
+        evidence.putArray("targets").addObject().put("code", "test1").put("state", "PREPARED");
+        f.task.setPlatformEvidence(evidence);
+        var management = mock(DdcTenantIngressManagementRepository.class);
+        var accepted = mock(top.egon.cola.component.tianshu.admin.service.ingress.DdcTenantIngressAcceptedMaterialReader.class);
+        var desired = new DdcTenantIngressDesiredBO(1, 10, 43, "change-current", "frozen", "d".repeat(64), "PUBLISHING", 1, 0);
+        when(management.desired(10, 43)).thenReturn(Optional.of(desired));
+        when(management.steps("change-current")).thenReturn(List.of(new DdcTenantIngressStepBO(1, "change-current", "test1", "READY", "d".repeat(64), "SUCCEEDED", "{}", null, 0)));
+        when(accepted.read(desired)).thenReturn(new DdcTenantIngressDocumentBO("test", "example.test", List.of(
+                new DdcTenantIngressDocumentBO.TenantBO("test1", "Test", "test1.example.test", true,
+                        new DdcTenantIngressDocumentBO.ProvisioningBO("create", "subject", null), List.of("tianshu"))), "{}", "d".repeat(64)));
+        var projection = new top.egon.cola.component.tianshu.admin.service.ingress.DdcTenantIngressTaskProjection(f.items, management, accepted);
+        f.beans.addBean("ddcTenantIngressTaskProjection", projection);
+        var project = DdcPublishTaskQueryService.class.getDeclaredMethod("project", DdcPublishTaskBO.class, DdcTenantContextDTO.class);
+        project.setAccessible(true);
+        var result = (DdcPublishTaskResult) project.invoke(f.service, f.task, f.context);
+        assertThat(result.getTargets()).hasSize(1);
+        assertThat(result.getTargets().getFirst().getTargetBindingId()).isEqualTo("test1");
+        assertThat(result.getProcessState()).isEqualTo("PENDING");
+        verifyNoInteractions(f.reader);
+    }
+
     @AfterEach void clearTrustedContext() { MDC.clear(); SecurityContextHolder.clearContext(); }
 
     @Test void currentExactReceiptConvergesIndependentlyOfPodReady() throws Exception {
@@ -200,6 +226,7 @@ class DdcPublishTaskQueryServiceTest {
     }
 
     static final class NativeFixture {
+        final StaticListableBeanFactory beans = new StaticListableBeanFactory();
         final Instant now = Instant.parse("2026-11-18T22:00:00Z");
         final ObjectMapper json = new ObjectMapper().findAndRegisterModules();
         final DdcTenantContextDTO context = new DdcTenantContextDTO(101L, "tenant-one", "user:operator");
@@ -256,9 +283,9 @@ class DdcPublishTaskQueryServiceTest {
             var principal = mock(Rbac3UserDetails.class); when(principal.tenantId()).thenReturn("tenant-one"); when(principal.identitySub()).thenReturn("operator");
             SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(principal, "", List.of()));
             MDC.put("tenantId", "101"); MDC.put("userId", "user:operator");
-            var beans = new StaticListableBeanFactory(); beans.addBean("reader", reader);
+            beans.addBean("reader", reader);
             service = new DdcPublishTaskQueryService(tasks, items, versions, receipts, boots, Mappers.getMapper(DdcPublishTaskResultConverter.class),
-                    factory, registry, beans.getBeanProvider(DdcPublishTaskQueryService.WorkloadObservationReader.class), Clock.fixed(now, ZoneOffset.UTC), json, controlScopePolicy(registry));
+                    factory, registry, beans.getBeanProvider(DdcPublishTaskQueryService.WorkloadObservationReader.class), Clock.fixed(now, ZoneOffset.UTC), json, controlScopePolicy(registry), beans.getBeanProvider(top.egon.cola.component.tianshu.admin.service.ingress.DdcTenantIngressTaskProjection.class));
         }
         WorkloadViewVO view() {
             var incarnations = pods.stream().filter(p -> p.containerId() != null && p.startedAt() != null && "Running".equals(p.phase()))

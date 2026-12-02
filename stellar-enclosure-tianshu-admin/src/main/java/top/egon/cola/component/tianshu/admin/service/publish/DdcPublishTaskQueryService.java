@@ -28,6 +28,7 @@ import top.egon.cola.component.tianshu.admin.repository.DdcConfigBootBindingRepo
 import top.egon.cola.component.tianshu.admin.repository.DdcConfigProcessReceiptRepository.IncarnationVO;
 import top.egon.cola.component.tianshu.admin.repository.DdcConfigProcessReceiptRepository.TargetQueryVO;
 import top.egon.cola.component.tianshu.admin.security.ingress.DdcTenantIngressAccessPolicy;
+import top.egon.cola.component.tianshu.admin.service.ingress.DdcTenantIngressTaskProjection;
 import top.egon.cola.component.tianshu.admin.security.tenancy.DdcTenantContextDTO;
 import top.egon.cola.component.tianshu.admin.security.tenancy.DdcTenantRegistry;
 import top.egon.cola.component.tianshu.model.config.DdcConfigBaselineVO;
@@ -58,12 +59,14 @@ public class DdcPublishTaskQueryService {
     @NonNull @Qualifier("ddcPublishClock") private final Clock clock;
     @NonNull @Qualifier("jacksonObjectMapper") private final ObjectMapper json;
     @NonNull private final DdcTenantIngressAccessPolicy ingressAccess;
+    @NonNull @Qualifier("ddcTenantIngressTaskProjection") private final ObjectProvider<DdcTenantIngressTaskProjection> ingressProjection;
 
     /** Archive-only construction still applies the control-scope authorization policy. */
     public DdcPublishTaskQueryService(DdcPublishTaskRepository tasks, DdcTenantIngressAccessPolicy ingressAccess) {
         this(tasks, null, null, null, null, Mappers.getMapper(DdcPublishTaskResultConverter.class), null, null,
                 new org.springframework.beans.factory.support.StaticListableBeanFactory().getBeanProvider(WorkloadObservationReader.class),
-                Clock.systemUTC(), new ObjectMapper().findAndRegisterModules(), ingressAccess);
+                Clock.systemUTC(), new ObjectMapper().findAndRegisterModules(), ingressAccess,
+                new org.springframework.beans.factory.support.StaticListableBeanFactory().getBeanProvider(DdcTenantIngressTaskProjection.class));
     }
 
     @FunctionalInterface
@@ -110,6 +113,11 @@ public class DdcPublishTaskQueryService {
         var result = converter.toTarget(task).setHistoryOnly(task.getPlatformEvidence() == null)
                 .setPlatformState("UNKNOWN").setRolloutState("UNKNOWN").setProcessState("UNKNOWN").setTargets(List.of());
         if (task.getTargetVersion() != null) result.setDesiredRevision(task.getTargetVersion().toString());
+        if (DdcTenantIngressAccessPolicy.isReservedApp(task.getBizCode(), task.getAppCode())) {
+            var projection = ingressProjection.getIfAvailable();
+            return projection == null ? result.setReasonCode("TENANT_INGRESS_PROGRESS_UNAVAILABLE")
+                    : projection.project(task, context, result);
+        }
         if (task.getPlatformEvidence() == null) return result;
         try {
             if (context == null || !Objects.equals(context.tenantId(), task.getTenantId()) || items == null || manifests == null
