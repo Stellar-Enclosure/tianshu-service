@@ -33,6 +33,8 @@ import top.egon.cola.component.tianshu.admin.model.bo.DdcNamespaceEnvAppBindingB
 import top.egon.cola.component.tianshu.admin.model.bo.DdcPublishTaskBO;
 import top.egon.cola.component.tianshu.admin.model.dto.DdcConfigCreateRequest;
 import top.egon.cola.component.tianshu.admin.model.dto.DdcConfigPreviewQuery;
+import top.egon.cola.component.tianshu.admin.model.dto.DdcConfigRollbackRequest;
+import top.egon.cola.component.tianshu.admin.model.bo.DdcConfigVersionBO;
 import top.egon.cola.component.tianshu.admin.model.dto.DdcConfigUpdateRequest;
 import top.egon.cola.component.tianshu.admin.model.dto.DdcNamespaceEnvAppBindingRequest;
 import top.egon.cola.component.tianshu.admin.model.dto.DdcPublishRequest;
@@ -40,6 +42,8 @@ import top.egon.cola.component.tianshu.admin.model.convertor.DdcConfigItemConver
 import top.egon.cola.component.tianshu.admin.model.convertor.DdcConfigVersionConverterImpl;
 import top.egon.cola.component.tianshu.admin.model.convertor.DdcNamespaceEnvAppBindingResultConverterImpl;
 import top.egon.cola.component.tianshu.admin.model.vo.DdcConfigWorkloadIdentityVO;
+import top.egon.cola.component.tianshu.admin.model.vo.DdcConfigPreviewVO;
+import top.egon.cola.component.tianshu.admin.model.vo.DdcPublishResultVO;
 import top.egon.cola.component.tianshu.admin.permission.DdcPermissionCodes;
 import top.egon.cola.component.tianshu.admin.repository.DdcAppRepository;
 import top.egon.cola.component.tianshu.admin.repository.DdcBizRepository;
@@ -61,6 +65,11 @@ import top.egon.cola.component.tianshu.admin.service.cache.DdcCacheService;
 import top.egon.cola.component.tianshu.admin.service.config.DdcConfigService;
 import top.egon.cola.component.tianshu.admin.service.config.DdcConfigSnapshotService;
 import top.egon.cola.component.tianshu.admin.service.config.DdcYamlConfigValidator;
+import top.egon.cola.component.tianshu.admin.service.ingress.DdcTenantIngressPublicationService;
+import top.egon.cola.component.tianshu.admin.service.ingress.DdcTenantIngressScopeInitializer;
+import top.egon.cola.component.common.mybatis.operationlog.OperationLogRecorder;
+import top.egon.cola.component.tianshu.admin.common.DdcTenantIngressException;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import top.egon.cola.component.tianshu.admin.service.metadata.DdcAppService;
 import top.egon.cola.component.tianshu.admin.service.metadata.DdcNamespaceEnvAppBindingService;
 import top.egon.cola.component.tianshu.admin.service.metadata.DdcNamespaceService;
@@ -90,7 +99,11 @@ import java.util.function.BooleanSupplier;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -116,6 +129,9 @@ class DdcTenantIngressScopeIsolationTest {
     private final DdcPublishTaskRepository tasks = mock(DdcPublishTaskRepository.class);
     private final DdcTenantRegistry tenants = registry();
     private final DdcTenantIngressAccessPolicy policy = controlScopePolicy(tenants);
+    private final DdcTenantIngressPublicationService ingressPublication = mock(DdcTenantIngressPublicationService.class);
+    private final StaticListableBeanFactory ingressBeans = new StaticListableBeanFactory(
+            Map.of("ddcTenantIngressPublicationService", ingressPublication));
 
     @BeforeEach
     void ordinaryCredentials() {
@@ -289,11 +305,54 @@ class DdcTenantIngressScopeIsolationTest {
         verifyNoInteractions(transaction, recovery, versions);
 
         authenticate(OWNER, Set.of(DdcPermissionCodes.TENANT_INGRESS_PUBLISH));
-        when(transaction.execute(any())).thenReturn(controlledTask());
+        when(ingressPublication.publish(request, SUBJECT)).thenReturn(DdcPublishResultVO.from(controlledTask()));
         assertThat(publication.publishById(ID, request, SUBJECT).getChangeId()).isEqualTo("201");
         assertThat(request.getBizCode()).isEqualTo(BIZ);
         assertThat(request.getResourceName()).isEqualTo(RESOURCE);
         assertThat(policy.canRead()).isFalse();
+        verifyNoInteractions(transaction, recovery, versions);
+    }
+
+    @Test
+    void controlledPreviewUsesTheExistingDtoWithoutNativeTargets() {
+        authenticate(OWNER, Set.of(DdcPermissionCodes.TENANT_INGRESS_READ, DdcPermissionCodes.TENANT_INGRESS_WRITE));
+        var request = DdcConfigPreviewQuery.builder().bizCode(BIZ).env(ENV).appCode(APP).content("draft").build();
+        var expected = new DdcConfigPreviewVO(null, true, List.of(), List.of(), List.of());
+        when(ingressPublication.preview(request)).thenReturn(expected);
+
+        assertThat(configs().preview(request)).isSameAs(expected);
+        verifyNoInteractions(items, versions);
+    }
+
+    @Test
+    void controlledRollbackValidatesHistoricalInputBeforeAnyDraftWriteAndKeepsAcceptedPointer() {
+        authenticate(OWNER, Set.of(DdcPermissionCodes.TENANT_INGRESS_WRITE));
+        var item = controlledItem().setPublishedVersion(3L).setCurrentVersion(5L);
+        var history = DdcConfigVersionBO.builder().tenantId(DATA_TENANT).configItemId(item.getId()).configId(ID)
+                .bizCode(BIZ).appCode(APP).env(ENV).namespace(NAMESPACE).resourceName(RESOURCE).format("YAML")
+                .configRevision(2L).newContent("historic").build();
+        var request = new DdcConfigRollbackRequest();
+        request.setConfigId(ID);
+        request.setVersion(2L);
+        when(items.findByPublicId(ID)).thenReturn(Optional.of(item));
+        when(versions.findByConfigIdAndVersion(ID, 2L)).thenReturn(Optional.of(history));
+        when(ingressPublication.freezeDraft(item, "historic"))
+                .thenThrow(new DdcTenantIngressException(409, "TENANT_INGRESS_EXPLICIT_DISABLE_REQUIRED"));
+
+        assertThatThrownBy(() -> configs().rollback(request, SUBJECT))
+                .hasMessage("TENANT_INGRESS_EXPLICIT_DISABLE_REQUIRED");
+        verify(items, never()).update(any());
+        verify(versions, never()).insert(any());
+
+        var draft = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("kind", "TENANT_INGRESS_DRAFT");
+        doReturn(draft).when(ingressPublication).freezeDraft(item, "historic");
+        when(items.update(item)).thenReturn(item);
+        assertThat(configs().rollback(request, SUBJECT).getCurrentVersion()).isEqualTo(6L);
+        assertThat(item.getPublishedVersion()).isEqualTo(3L);
+        verify(items, never()).advancePublishedVersion(any(), any(), any(), any());
+        verify(versions).insert(argThat(version ->
+                "ROLLBACK".equals(version.getChangeType()) && NAMESPACE.equals(version.getNamespace())
+                        && draft.equals(version.getManifestJson()) && version.getConfigRevision() == 6L));
     }
 
     @Test
@@ -425,13 +484,16 @@ class DdcTenantIngressScopeIsolationTest {
 
     private DdcConfigService configs() {
         return new DdcConfigService(items, versions, new DdcConfigItemConverterImpl(),
-                new DdcConfigVersionConverterImpl(), null, bindings, tasks,
-                new DdcYamlConfigValidator(1_048_576), null, null, tenants, policy);
+                new DdcConfigVersionConverterImpl(), mock(OperationLogRecorder.class), bindings, tasks,
+                new DdcYamlConfigValidator(1_048_576), null, null, tenants, policy,
+                ingressBeans.getBeanProvider(DdcTenantIngressPublicationService.class),
+                ingressBeans.getBeanProvider(DdcTenantIngressScopeInitializer.class));
     }
 
     private DdcPublishService publication(TransactionTemplate transaction, PublishFailureRecorder recovery) {
         return new DdcPublishService(items, versions, tasks, null, null, recovery, new DdcAdminProperties(),
-                new DdcYamlConfigValidator(1_048_576), transaction, Clock.systemUTC(), null, null, tenants, policy);
+                new DdcYamlConfigValidator(1_048_576), transaction, Clock.systemUTC(), null, null, tenants, policy,
+                ingressBeans.getBeanProvider(DdcTenantIngressPublicationService.class));
     }
 
     private static DdcPublishRequest publishRequest() {
@@ -454,7 +516,7 @@ class DdcTenantIngressScopeIsolationTest {
 
     private static DdcConfigItemBO controlledItem() {
         return DdcConfigItemBO.builder().id(1L).publicId(ID).tenantId(DATA_TENANT).bizCode(BIZ).env(ENV)
-                .appCode(APP).resourceName(RESOURCE).format("YAML").content("tenants: []")
+                .appCode(APP).namespace(NAMESPACE).resourceName(RESOURCE).format("YAML").content("tenants: []")
                 .currentVersion(1L).enabled(true).deleted(false).build();
     }
 

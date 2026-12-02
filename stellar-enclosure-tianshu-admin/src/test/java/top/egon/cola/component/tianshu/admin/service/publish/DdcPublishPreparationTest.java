@@ -11,6 +11,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.BeanUtils;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
+import top.egon.cola.component.tianshu.admin.service.ingress.DdcTenantIngressPublicationService;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.AbstractPlatformTransactionManager;
 import org.springframework.transaction.support.DefaultTransactionStatus;
@@ -273,7 +275,8 @@ public class DdcPublishPreparationTest {
         }
         DdcPublishService createService(TransactionTemplate transaction) {
             return new DdcPublishService(items,versions,tasks,recorder,dispatcher,new PublishFailureRecorder(tasks),properties,
-                    new DdcYamlConfigValidator(properties.getMaxConfigBytes()),transaction,Clock.systemUTC(),manifests,policies,tenants,controlScopePolicy(tenants));
+                    new DdcYamlConfigValidator(properties.getMaxConfigBytes()),transaction,Clock.systemUTC(),manifests,policies,tenants,controlScopePolicy(tenants),
+                    new StaticListableBeanFactory().getBeanProvider(DdcTenantIngressPublicationService.class));
         }
     }
 }

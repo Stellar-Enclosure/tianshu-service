@@ -87,6 +87,17 @@ class DdcNativeConfigRolloutServiceTest {
     }
 
     @Test
+    void reservedIngressEvidenceNeverReachesNativeReconciliation() {
+        task.setBizCode("xingyuan").setEnv("test").setAppCode("tenant-ingress").setNamespace("platform-tenant-ingress");
+        marker.put("kind", "TENANT_INGRESS");
+        when(tasks.findByChangeId(CHANGE)).thenReturn(Optional.of(task));
+
+        assertThat(service.reconcileNative(CHANGE, 101, 43, 1, "event-43")).isFalse();
+
+        verifyNoInteractions(items, versions, factory, baselineReconciler, recorder);
+    }
+
+    @Test
     void newerCommittedDesiredSupersedesWithoutTouchingKubernetes() {
         setupTaskAtRevision(44L);
         when(tasks.updateNativeEvidence(task, marker, "SUPERSEDED", null, UTC_NOW)).thenReturn(1);

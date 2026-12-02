@@ -10,12 +10,14 @@ import top.egon.cola.component.common.mybatis.operationlog.OperationLogRecorder;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.validation.annotation.Validated;
 import top.egon.cola.component.tianshu.admin.common.DdcAdminException;
+import top.egon.cola.component.tianshu.admin.common.DdcTenantIngressException;
 import top.egon.cola.component.tianshu.admin.config.DdcAdminProperties;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcConfigItemBO;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcConfigVersionBO;
@@ -32,6 +34,7 @@ import top.egon.cola.component.tianshu.admin.security.tenancy.DdcTenantContextDT
 import top.egon.cola.component.tianshu.admin.security.ingress.DdcTenantIngressAccessPolicy;
 import top.egon.cola.component.tianshu.admin.security.tenancy.DdcTenantRegistry;
 import top.egon.cola.component.tianshu.admin.service.config.DdcYamlConfigValidator;
+import top.egon.cola.component.tianshu.admin.service.ingress.DdcTenantIngressPublicationService;
 import top.egon.cola.component.tianshu.format.DdcChecksum;
 import top.egon.cola.component.tianshu.model.config.DdcConfigScopeVO;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
@@ -42,7 +45,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Objects;
 
-/** Native configuration intake: one local transaction, no network delivery or process-ACK wait. */
+/** Dispatches reserved publications and admits native configuration in one local transaction. */
 @Service("ddcPublishService")
 @Slf4j
 @Validated
@@ -65,6 +68,7 @@ public class DdcPublishService {
     @Qualifier("ddcConfigPublicationPolicyResolver") private final DdcConfigManifestFactory.PublicationPolicyResolver policies;
     @Qualifier("ddcTenantRegistry") private final DdcTenantRegistry tenants;
     private final DdcTenantIngressAccessPolicy ingressAccess;
+    private final ObjectProvider<DdcTenantIngressPublicationService> ingressPublications;
 
     public DdcPublishResultVO publishById(String configPublicId, @Valid DdcPublishRequest request, String operator) {
         var item = items.findByPublicId(configPublicId)
@@ -83,6 +87,10 @@ public class DdcPublishService {
         if (request != null) {
             ingressAccess.requirePublish(request.getBizCode(), request.getEnv(), request.getAppCode(),
                     request.getResourceName(), request.getFormat());
+            if (DdcTenantIngressAccessPolicy.isReservedDocument(
+                    request.getBizCode(), request.getEnv(), request.getAppCode(), request.getResourceName())) {
+                return ingressPublication().publish(request, operator);
+            }
         }
         validate(request);
         var tenant = currentTenant();
@@ -161,6 +169,7 @@ public class DdcPublishService {
         var task = transaction.execute(status -> {
             var hint = tasks.findByChangeId(changeId).orElseThrow(() -> new DdcAdminException("publish task not found"));
             ingressAccess.requirePublish(hint);
+            if (DdcTenantIngressAccessPolicy.isReservedDocument(hint)) return hint;
             var config = items.findForPublishByBizCodeAndEnvAndAppCodeAndResourceName(hint.getBizCode(), hint.getEnv(),
                     hint.getAppCode(), hint.getResourceName()).orElseThrow(() -> new DdcAdminException("config item not found"));
             requireOwned(tenant, config);
@@ -183,7 +192,14 @@ public class DdcPublishService {
             return dispatcher.enqueueNative(current);
         });
         if (task == null) { throw new DdcAdminException("TIANSHU_CONFIG_PUBLICATION_UNAVAILABLE"); }
+        if (DdcTenantIngressAccessPolicy.isReservedDocument(task)) return ingressPublication().retry(changeId, operator);
         return DdcPublishResultVO.from(task);
+    }
+
+    private DdcTenantIngressPublicationService ingressPublication() {
+        var publication = ingressPublications.getIfAvailable();
+        if (publication == null) throw new DdcTenantIngressException(503, "TENANT_INGRESS_PUBLICATION_UNAVAILABLE");
+        return publication;
     }
 
     private void recordAccepted(DdcPublishTaskBO task, Method sourceMethod, long startedAt) {

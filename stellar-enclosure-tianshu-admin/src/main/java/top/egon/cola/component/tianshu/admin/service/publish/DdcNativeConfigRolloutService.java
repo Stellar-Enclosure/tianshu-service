@@ -188,9 +188,7 @@ public class DdcNativeConfigRolloutService {
     }
 
     private static boolean matches(DdcPublishTaskBO task, WakeupVO expected) {
-        var evidence = task.getPlatformEvidence();
-        return evidence != null && evidence.isObject() && evidence.path("schemaVersion").isInt()
-                && evidence.path("schemaVersion").intValue() == 1 && evidence.path("targets").isArray()
+        return DdcPendingPublishDispatcher.isNative(task) && task.getPlatformEvidence().path("schemaVersion").isInt()
                 && Objects.equals(task.getTenantId(), expected.owner())
                 && Objects.equals(task.getChangeId(), expected.changeId())
                 && Objects.equals(task.getConfigItemId(), expected.configId())

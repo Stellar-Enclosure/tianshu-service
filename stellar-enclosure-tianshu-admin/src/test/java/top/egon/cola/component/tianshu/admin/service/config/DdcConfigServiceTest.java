@@ -9,6 +9,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
+import top.egon.cola.component.tianshu.admin.service.ingress.DdcTenantIngressPublicationService;
+import top.egon.cola.component.tianshu.admin.service.ingress.DdcTenantIngressScopeInitializer;
 import top.egon.cola.component.common.core.pojo.PageQuery;
 import top.egon.cola.component.common.id.snowflake.SnowflakeIdGenerator;
 import top.egon.cola.component.tianshu.admin.common.DdcAdminException;
@@ -57,6 +60,7 @@ import static org.mockito.Mockito.when;
 import static top.egon.cola.component.tianshu.admin.security.ingress.DdcTenantIngressScopeTestFixture.controlScopePolicy;
 
 class DdcConfigServiceTest {
+    private static final StaticListableBeanFactory NATIVE_BEANS = new StaticListableBeanFactory();
 
     @BeforeAll
     static void initializeIdGenerator() {
@@ -92,7 +96,9 @@ class DdcConfigServiceTest {
         when(tenants.requireEnabledTenant(401L)).thenReturn(new DdcTenantBindingDTO(401L,"registered",true));
         service = new DdcConfigService(itemRepository, versionRepository, new DdcConfigItemConverterImpl(),
                 new DdcConfigVersionConverterImpl(), recorder, bindingRepository,
-                publishTaskRepository, new DdcYamlConfigValidator(1_048_576), manifests, policies, tenants, controlScopePolicy(tenants));
+                publishTaskRepository, new DdcYamlConfigValidator(1_048_576), manifests, policies, tenants, controlScopePolicy(tenants),
+                NATIVE_BEANS.getBeanProvider(DdcTenantIngressPublicationService.class),
+                NATIVE_BEANS.getBeanProvider(DdcTenantIngressScopeInitializer.class));
         when(itemRepository.insert(any(DdcConfigItemBO.class))).thenAnswer(invocation -> {
             DdcConfigItemBO item = invocation.getArgument(0);
             item.setId(101L).setTenantId(401L).setPublicId("config-public-1").setVersion(0L);
@@ -145,7 +151,9 @@ class DdcConfigServiceTest {
         var serviceWithHotRule = new DdcConfigService(itemRepository, versionRepository,
                 new DdcConfigItemConverterImpl(), new DdcConfigVersionConverterImpl(), recorder,
                 bindingRepository, publishTaskRepository, new DdcYamlConfigValidator(1_048_576), manifests,
-                (tenant, scope) -> policy, tenants, controlScopePolicy(tenants));
+                (tenant, scope) -> policy, tenants, controlScopePolicy(tenants),
+                NATIVE_BEANS.getBeanProvider(DdcTenantIngressPublicationService.class),
+                NATIVE_BEANS.getBeanProvider(DdcTenantIngressScopeInitializer.class));
         var existing = item(101L, "config-public-1", 4L, 2L, false, prior);
         var published = manifests.freeze(TENANT, existing, 2L, prior, true, policy);
         when(itemRepository.findByPublicId("config-public-1")).thenReturn(Optional.of(existing));
@@ -175,7 +183,9 @@ class DdcConfigServiceTest {
     void missingTrustedNativeAuthorityCannotPersistAnEdit() {
         var legacy = new DdcConfigService(itemRepository,versionRepository,new DdcConfigItemConverterImpl(),
                 new DdcConfigVersionConverterImpl(),recorder,bindingRepository,publishTaskRepository,
-                new DdcYamlConfigValidator(1_048_576), manifests, policies, null, controlScopePolicy(tenants));
+                new DdcYamlConfigValidator(1_048_576), manifests, policies, null, controlScopePolicy(tenants),
+                NATIVE_BEANS.getBeanProvider(DdcTenantIngressPublicationService.class),
+                NATIVE_BEANS.getBeanProvider(DdcTenantIngressScopeInitializer.class));
         assertThatThrownBy(() -> legacy.create(configRequest("infra","prod","gateway"),"test"))
                 .hasMessage("TIANSHU_TRUSTED_TENANT_REQUIRED");
         verifyNoInteractions(itemRepository,versionRepository,operationLogRepository,recorder);
@@ -401,7 +411,9 @@ class DdcConfigServiceTest {
         var disabled = new OperationLogRecorder(properties, null, null, null, null, null, null, null);
         var disabledService = new DdcConfigService(itemRepository, versionRepository, new DdcConfigItemConverterImpl(),
                 new DdcConfigVersionConverterImpl(), disabled, bindingRepository, publishTaskRepository,
-                new DdcYamlConfigValidator(1_048_576), manifests, policies, tenants, controlScopePolicy(tenants));
+                new DdcYamlConfigValidator(1_048_576), manifests, policies, tenants, controlScopePolicy(tenants),
+                NATIVE_BEANS.getBeanProvider(DdcTenantIngressPublicationService.class),
+                NATIVE_BEANS.getBeanProvider(DdcTenantIngressScopeInitializer.class));
         assertThat(disabledService.create(configRequest("infra", "prod", "gateway"), "test").getCurrentVersion())
                 .isEqualTo(1L);
         verify(versionRepository).insert(any());

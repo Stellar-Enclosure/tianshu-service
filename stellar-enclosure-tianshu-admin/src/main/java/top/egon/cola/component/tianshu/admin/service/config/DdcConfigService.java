@@ -12,12 +12,14 @@ import lombok.extern.slf4j.Slf4j;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 import top.egon.cola.component.common.core.pojo.PageQuery;
 import top.egon.cola.component.tianshu.admin.common.DdcAdminException;
+import top.egon.cola.component.tianshu.admin.common.DdcTenantIngressException;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcConfigItemBO;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcConfigVersionBO;
 import top.egon.cola.component.tianshu.admin.model.dto.DdcConfigCreateRequest;
@@ -55,6 +57,8 @@ import top.egon.cola.component.tianshu.admin.security.tenancy.DdcTenantContextDT
 import top.egon.cola.component.tianshu.admin.permission.DdcPermissionCodes;
 import top.egon.cola.component.tianshu.admin.security.ingress.DdcTenantIngressAccessPolicy;
 import top.egon.cola.component.tianshu.admin.security.tenancy.DdcTenantRegistry;
+import top.egon.cola.component.tianshu.admin.service.ingress.DdcTenantIngressPublicationService;
+import top.egon.cola.component.tianshu.admin.service.ingress.DdcTenantIngressScopeInitializer;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.IOException;
@@ -102,6 +106,8 @@ public class DdcConfigService {
     @Qualifier("ddcConfigPublicationPolicyResolver") private final DdcConfigManifestFactory.PublicationPolicyResolver policies;
     @Qualifier("ddcTenantRegistry") private final DdcTenantRegistry tenants;
     private final DdcTenantIngressAccessPolicy ingressAccess;
+    private final ObjectProvider<DdcTenantIngressPublicationService> ingressPublications;
+    private final ObjectProvider<DdcTenantIngressScopeInitializer> ingressScope;
 
     @Transactional(readOnly = true)
     public DdcConfigPreviewVO preview(@Valid DdcConfigPreviewQuery query) {
@@ -109,6 +115,10 @@ public class DdcConfigService {
                 DEFAULT_RESOURCE_NAME, YAML_FORMAT);
         ingressAccess.requireScope(DdcPermissionCodes.TENANT_INGRESS_READ,
                 query.getBizCode(), query.getEnv(), query.getAppCode(), DEFAULT_RESOURCE_NAME);
+        if (DdcTenantIngressAccessPolicy.isReservedDocument(
+                query.getBizCode(), query.getEnv(), query.getAppCode(), DEFAULT_RESOURCE_NAME)) {
+            return ingressPublication().preview(query);
+        }
         var tenant = currentTenant();
         yamlValidator.validate(DEFAULT_RESOURCE_NAME, YAML_FORMAT, query.getContent());
         var requestedScope = new DdcConfigScopeVO(Long.toString(tenant.tenantId()), query.getBizCode(),
@@ -223,11 +233,12 @@ public class DdcConfigService {
         if (expectedVersion == null || !Objects.equals(expectedVersion, existing.getCurrentVersion()))
             throw new DdcAdminException("config version changed");
 
+        JsonNode ingressDraft = reserveDraft(existing, request.getContent());
         String oldContent = existing.getContent();
         existing.setContent(request.getContent()).setDefaultValue(null).setDescription(request.getDescription())
                 .setCurrentVersion(existing.getCurrentVersion() + 1).setUpdatedAt(LocalDateTime.now(java.time.ZoneOffset.UTC));
         DdcConfigItemBO saved = configItemRepository.update(existing);
-        saveVersion(saved, oldContent, saved.getContent(), ChangeType.UPDATE, "upsert config draft", operator);
+        saveDraftVersion(saved, oldContent, ChangeType.UPDATE, "upsert config draft", operator, ingressDraft);
         saveOperation(saved, "TIANSHU_CONFIG_UPSERT", UPSERT_METHOD, startedAt);
         return itemConverter.toConfigVO(saved);
     }
@@ -239,11 +250,16 @@ public class DdcConfigService {
                 .resourceName(request.getResourceName()).content(request.getContent()).defaultValue(null)
                 .format(request.getFormat()).description(request.getDescription()).currentVersion(1L)
                 .publishedVersion(null).enabled(true).deleted(false).createdAt(now).updatedAt(now).build();
+        JsonNode ingressDraft = null;
         if (DdcTenantIngressAccessPolicy.isReservedDocument(command)) {
             command.setNamespace(DdcTenantIngressAccessPolicy.NAMESPACE_CODE);
+            ingressDraft = ingressPublication().freezeDraft(null, request.getContent());
+            var initializer = ingressScope.getIfAvailable();
+            if (initializer == null) throw ingressUnavailable();
+            initializer.initialize();
         }
         DdcConfigItemBO saved = configItemRepository.insert(command);
-        saveVersion(saved, null, saved.getContent(), ChangeType.CREATE, "create config", operator);
+        saveDraftVersion(saved, null, ChangeType.CREATE, "create config", operator, ingressDraft);
         return saved;
     }
 
@@ -254,14 +270,17 @@ public class DdcConfigService {
         if (request == null) throw new DdcAdminException("config update request is required");
         DdcConfigItemBO item = getConfig(request.getId());
         ingressAccess.requireWrite(item);
-        yamlValidator.validate(item.getResourceName(), item.getFormat(), request.getContent());
+        if (!DdcTenantIngressAccessPolicy.isReservedDocument(item)) {
+            yamlValidator.validate(item.getResourceName(), item.getFormat(), request.getContent());
+        }
         if (request.getCurrentVersion() != null && !Objects.equals(request.getCurrentVersion(), item.getCurrentVersion()))
             throw new DdcAdminException("config version changed");
+        JsonNode ingressDraft = reserveDraft(item, request.getContent());
         String oldContent = item.getContent();
         item.setContent(request.getContent()).setCurrentVersion(item.getCurrentVersion() + 1)
                 .setUpdatedAt(LocalDateTime.now(java.time.ZoneOffset.UTC));
         DdcConfigItemBO saved = configItemRepository.update(item);
-        saveVersion(saved, oldContent, saved.getContent(), ChangeType.UPDATE, request.getChangeReason(), operator);
+        saveDraftVersion(saved, oldContent, ChangeType.UPDATE, request.getChangeReason(), operator, ingressDraft);
         saveOperation(saved, "TIANSHU_CONFIG_UPDATE", UPDATE_METHOD, startedAt);
         return itemConverter.toConfigVO(saved);
     }
@@ -311,6 +330,9 @@ public class DdcConfigService {
         ingressAccess.requireWrite(item);
         DdcConfigVersionBO target = versionRepository.findByConfigIdAndVersion(request.getConfigId(), request.getVersion())
                 .orElseThrow(() -> new DdcAdminException("config version not found"));
+        if (DdcTenantIngressAccessPolicy.isReservedDocument(item)) {
+            return rollbackIngress(item, target, request.getReason(), operator, startedAt);
+        }
         var fixed = manifests.materialize(target, scope(tenant, item)).baseline();
         var currentlyAuthorized = policies.require(tenant, scope(tenant, item));
         if (!currentlyAuthorized.targetBindings().containsAll(fixed.getTargetBindings())) {
@@ -326,6 +348,25 @@ public class DdcConfigService {
                 .setCurrentVersion(item.getCurrentVersion() + 1).setUpdatedAt(LocalDateTime.now(java.time.ZoneOffset.UTC));
         DdcConfigItemBO saved = configItemRepository.update(item);
         saveVersion(saved, oldContent, saved.getContent(), ChangeType.ROLLBACK, request.getReason(), operator, fixedPolicy);
+        saveOperation(saved, "TIANSHU_CONFIG_ROLLBACK", ROLLBACK_METHOD, startedAt);
+        return config(saved);
+    }
+
+    private DdcConfigVO rollbackIngress(DdcConfigItemBO item, DdcConfigVersionBO target, String reason,
+            String operator, long startedAt) {
+        if (!Objects.equals(item.getTenantId(), target.getTenantId()) || !Objects.equals(item.getId(), target.getConfigItemId())
+                || !Objects.equals(item.getPublicId(), target.getConfigId()) || !Objects.equals(item.getBizCode(), target.getBizCode())
+                || !Objects.equals(item.getEnv(), target.getEnv()) || !Objects.equals(item.getAppCode(), target.getAppCode())
+                || !Objects.equals(item.getNamespace(), target.getNamespace())
+                || !Objects.equals(item.getResourceName(), target.getResourceName()) || !Objects.equals(item.getFormat(), target.getFormat())) {
+            throw new DdcTenantIngressException(409, "TENANT_INGRESS_ROLLBACK_TARGET_INVALID");
+        }
+        JsonNode draft = ingressPublication().freezeDraft(item, target.getNewContent());
+        String previous = item.getContent();
+        item.setContent(target.getNewContent()).setCurrentVersion(item.getCurrentVersion() + 1)
+                .setUpdatedAt(LocalDateTime.now(java.time.ZoneOffset.UTC));
+        DdcConfigItemBO saved = configItemRepository.update(item);
+        saveDraftVersion(saved, previous, ChangeType.ROLLBACK, reason, operator, draft);
         saveOperation(saved, "TIANSHU_CONFIG_ROLLBACK", ROLLBACK_METHOD, startedAt);
         return config(saved);
     }
@@ -436,13 +477,42 @@ public class DdcConfigService {
         var tenant = currentTenant();
         var frozen = manifests.freeze(tenant, item, item.getCurrentVersion(), newContent,
                 !Boolean.TRUE.equals(item.getDeleted()) && Boolean.TRUE.equals(item.getEnabled()), policy);
+        saveFrozenVersion(tenant.tenantId(), item, oldContent, newContent, changeType, reason, operator, null, frozen.manifest());
+    }
+
+    private void saveDraftVersion(DdcConfigItemBO item, String oldContent, ChangeType changeType, String reason,
+            String operator, JsonNode ingressDraft) {
+        if (ingressDraft == null) {
+            saveVersion(item, oldContent, item.getContent(), changeType, reason, operator);
+        } else {
+            saveFrozenVersion(currentTenant().tenantId(), item, oldContent, item.getContent(), changeType, reason, operator,
+                    DdcTenantIngressAccessPolicy.NAMESPACE_CODE, ingressDraft);
+        }
+    }
+
+    private void saveFrozenVersion(long tenantId, DdcConfigItemBO item, String oldContent, String newContent, ChangeType changeType,
+            String reason, String operator, String namespace, JsonNode manifest) {
         DdcConfigVersionBO version = DdcConfigVersionBO.builder()
-                .tenantId(tenant.tenantId()).configItemId(item.getId()).configId(item.getPublicId()).bizCode(item.getBizCode())
-                .appCode(item.getAppCode()).env(item.getEnv()).namespace(null).resourceName(item.getResourceName())
+                .tenantId(tenantId).configItemId(item.getId()).configId(item.getPublicId()).bizCode(item.getBizCode())
+                .appCode(item.getAppCode()).env(item.getEnv()).namespace(namespace).resourceName(item.getResourceName())
                 .configRevision(item.getCurrentVersion()).oldContent(oldContent).newContent(newContent)
-                .manifestJson(frozen.manifest()).format(item.getFormat()).changeType(changeType.name()).changeReason(reason).operator(operator)
+                .manifestJson(manifest).format(item.getFormat()).changeType(changeType.name()).changeReason(reason).operator(operator)
                 .createdAt(LocalDateTime.now(java.time.ZoneOffset.UTC)).build();
         versionRepository.insert(version);
+    }
+
+    private JsonNode reserveDraft(DdcConfigItemBO item, String content) {
+        return DdcTenantIngressAccessPolicy.isReservedDocument(item) ? ingressPublication().freezeDraft(item, content) : null;
+    }
+
+    private DdcTenantIngressPublicationService ingressPublication() {
+        var publication = ingressPublications.getIfAvailable();
+        if (publication == null) throw ingressUnavailable();
+        return publication;
+    }
+
+    private static DdcTenantIngressException ingressUnavailable() {
+        return new DdcTenantIngressException(503, "TENANT_INGRESS_PUBLICATION_UNAVAILABLE");
     }
 
     private DdcTenantContextDTO currentTenant() {
@@ -510,6 +580,8 @@ public class DdcConfigService {
         requireText(request.getFormat(), "format");
         ingressAccess.requireWriteDraft(request.getBizCode(), request.getNamespaceCode(), request.getEnv(),
                 request.getAppCode(), request.getResourceName(), request.getFormat());
+        if (DdcTenantIngressAccessPolicy.isReservedDocument(
+                request.getBizCode(), request.getEnv(), request.getAppCode(), request.getResourceName())) return;
         if (!SUPPORTED_RESOURCE_NAMES.contains(request.getResourceName()))
             throw new DdcAdminException("resourceName must be application.yml or application.yaml");
         try {

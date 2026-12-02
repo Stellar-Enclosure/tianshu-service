@@ -16,6 +16,7 @@ import top.egon.cola.component.tianshu.admin.common.DdcAdminException;
 import top.egon.cola.component.tianshu.admin.config.DdcOutboxConfiguration.DdcConfigRolloutOutboxRouteDTO;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcPublishTaskBO;
 import top.egon.cola.component.tianshu.admin.model.convertor.DdcConfigDispatchEventConverter;
+import top.egon.cola.component.tianshu.admin.security.ingress.DdcTenantIngressAccessPolicy;
 
 /** Enqueues the fixed native wake-up inside the caller's local publication transaction. */
 @Slf4j
@@ -46,7 +47,9 @@ public class DdcPendingPublishDispatcher {
     }
 
     public static boolean isNative(DdcPublishTaskBO task) {
-        return task != null && task.getPlatformEvidence() != null && task.getPlatformEvidence().isObject()
+        return task != null && !DdcTenantIngressAccessPolicy.isReservedDocument(task)
+                && task.getPlatformEvidence() != null && task.getPlatformEvidence().isObject()
+                && !"TENANT_INGRESS".equals(task.getPlatformEvidence().path("kind").textValue())
                 && task.getPlatformEvidence().path("schemaVersion").isIntegralNumber()
                 && task.getPlatformEvidence().path("schemaVersion").intValue() == 1
                 && task.getPlatformEvidence().path("targets").isArray();
