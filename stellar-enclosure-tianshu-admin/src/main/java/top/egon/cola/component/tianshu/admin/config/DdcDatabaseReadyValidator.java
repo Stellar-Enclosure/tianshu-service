@@ -261,9 +261,42 @@ public class DdcDatabaseReadyValidator implements SmartInitializingSingleton {
             if (manifest.scripts().stream().anyMatch(script -> "20261123_001".equals(script.version()))) {
                 validateBootstrapReceipt(connection);
             }
+            if (manifest.scripts().stream().anyMatch(script -> DdcTenantIngressPersistenceGuard.SCHEMA_VERSION.equals(script.version()))) {
+                validateTenantIngressTables(metadata, connection);
+            }
             validateHistory(connection, manifest, routeFingerprint);
         } catch (SQLException failure) {
             throw new IllegalStateException("TIANSHU_DATABASE_SCHEMA_NOT_READY", failure);
+        }
+    }
+
+    private static void validateTenantIngressTables(DatabaseMetaData metadata, Connection connection) throws SQLException {
+        Set<String> common = Set.of("id", "tenant_id", "create_user_id", "create_time", "update_user_id",
+                "update_time", "deleted_at", "version", "fence");
+        Map<String, Set<String>> required = Map.of(
+                "ddc_tenant_ingress_binding", Set.of("environment", "host", "identity_tenant_id", "revoked"),
+                "ddc_tenant_ingress_snapshot", Set.of("binding_id", "revision", "digest", "material", "state"));
+        for (String logicalTable : DdcTenantIngressPersistenceGuard.TABLES) {
+            String physicalTable = logicalTable + "_t0";
+            Set<String> expected = new LinkedHashSet<>(common);
+            expected.addAll(required.get(logicalTable));
+            Set<String> actual = new LinkedHashSet<>();
+            try (ResultSet rows = metadata.getColumns(null, "public", physicalTable, null)) {
+                while (rows.next()) actual.add(rows.getString("COLUMN_NAME"));
+            }
+            if (!actual.equals(expected)) {
+                throw new IllegalStateException("TIANSHU_TENANT_INGRESS_SCHEMA_MISMATCH: " + physicalTable);
+            }
+            try (PreparedStatement statement = connection.prepareStatement("""
+                    SELECT 1 FROM pg_trigger WHERE tgrelid = to_regclass(?) AND tgname = ?
+                      AND tgenabled IN ('O', 'A') AND NOT tgisinternal
+                    """)) {
+                statement.setString(1, "public." + physicalTable);
+                statement.setString(2, logicalTable + "_immutable");
+                try (ResultSet rows = statement.executeQuery()) {
+                    if (!rows.next()) throw new IllegalStateException("TIANSHU_TENANT_INGRESS_GUARD_MISSING: " + physicalTable);
+                }
+            }
         }
     }
 

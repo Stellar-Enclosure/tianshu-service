@@ -491,14 +491,17 @@ class DdcI18nTopologyUpgradeTest {
                     "STANDARD_TENANT_ID", new EgonColaStandardTenantIdShardingStrategy(),
                     "SINGLE", new EgonColaSingleTableShardingStrategy())), new DefaultResourceLoader(), environment);
             var validator = new EgonColaShardingTopologyValidator(validation);
-            var current = fixtureTopology(environment);
+            var current = DdcPersistenceMigrationCli.propertiesForMode(
+                    DdcPersistenceMigrationCli.Mode.UPGRADE_SERVICE_OBSERVATION, fixtureTopology(environment));
             var topology = validator.validate(current, loader.load(current));
             var previous = DdcPersistenceMigrationCli.priorServiceObservationTopology(
-                    current, fixtureTopology(environment), topology, loader, validator);
+                    current, DdcPersistenceMigrationCli.propertiesForMode(
+                            DdcPersistenceMigrationCli.Mode.UPGRADE_SERVICE_OBSERVATION, fixtureTopology(environment)), topology, loader, validator);
             var priorProperties = DdcPersistenceMigrationCli.propertiesForMode(
                     DdcPersistenceMigrationCli.Mode.UPGRADE_NATIVE_CONFIG_ROLLOUT, fixtureTopology(environment));
             assertThat(previous.fingerprint()).isEqualTo(validator.validate(priorProperties, loader.load(priorProperties)).fingerprint());
-            var full = manifest("db/egon-mp/repository-manifest.json");
+            var full = DdcPersistenceMigrationCli.manifestForMode(DdcPersistenceMigrationCli.Mode.UPGRADE_SERVICE_OBSERVATION,
+                    manifest("db/egon-mp/repository-manifest.json"));
             var predecessor = DdcPersistenceMigrationCli.manifestForMode(
                     DdcPersistenceMigrationCli.Mode.UPGRADE_NATIVE_CONFIG_ROLLOUT, full);
             var runner = new EgonColaPostgreDdlRunner(validation, new PathMatchingResourcePatternResolver(),
@@ -526,6 +529,56 @@ class DdcI18nTopologyUpgradeTest {
         }
     }
 
+    @Test
+    @EnabledIfEnvironmentVariable(named = "TIANSHU_TENANT_INGRESS_PG_TEST", matches = "true")
+    void privatePostgresqlTenantIngressUpgradePreservesAndAtomicallyPromotesBothHistories() throws Exception {
+        String database = "tianshu_ingress_upgrade";
+        Properties fixture = privateFixture("TIANSHU_TENANT_INGRESS_UPGRADE_CONFIG", database);
+        var primary = new DriverManagerDataSource(fixture.getProperty("jdbcUrl"),
+                fixture.getProperty("username"), fixture.getProperty("password"));
+        try (var connection = primary.getConnection(); var statement = connection.createStatement();
+             var row = statement.executeQuery("SELECT current_database(), NOT pg_is_in_recovery(), "
+                     + "to_regclass('public.ddl_history') IS NULL AND to_regclass('egon_outbox.ddl_history') IS NULL")) {
+            assertThat(row.next()).isTrue();
+            assertThat(row.getString(1)).isEqualTo(database);
+            assertThat(row.getBoolean(2)).isTrue();
+            assertThat(row.getBoolean(3)).isTrue();
+        }
+        Path target = protectedTargetConfiguration(fixture, true);
+        try (var validators = Validation.buildDefaultValidatorFactory()) {
+            var validation = new ValidationUtils(validators.getValidator());
+            var environment = new StandardEnvironment();
+            new YamlPropertySourceLoader().load("tianshu-persistence", new org.springframework.core.io.FileSystemResource(target))
+                    .forEach(environment.getPropertySources()::addLast);
+            var loader = new EgonColaShardingYamlLoader(new EgonColaShardingStrategyFactory(validation, Map.of(
+                    "STANDARD_TENANT_ID", new EgonColaStandardTenantIdShardingStrategy(),
+                    "SINGLE", new EgonColaSingleTableShardingStrategy())), new DefaultResourceLoader(), environment);
+            var topologyValidator = new EgonColaShardingTopologyValidator(validation);
+            var current = fixtureTopology(environment);
+            var topology = topologyValidator.validate(current, loader.load(current));
+            var previous = DdcPersistenceMigrationCli.priorTenantIngressTopology(current, fixtureTopology(environment),
+                    topology, loader, topologyValidator);
+            var full = manifest("db/egon-mp/repository-manifest.json");
+            var predecessor = new EgonColaDdlManifestBO(full.family(), full.scripts().subList(0, full.scripts().size() - 1),
+                    full.freshBaselineVersion());
+            var runner = new EgonColaPostgreDdlRunner(validation, new PathMatchingResourcePatternResolver(),
+                    Clock.systemUTC(), Duration.ofSeconds(3), Duration.ofSeconds(30));
+            runner.run(List.of(new EgonColaDdlTargetBO("tianshu_0", "public", EgonColaDdlTargetBO.RoleEnum.MASTER_DATA,
+                    primary, predecessor, previous.fingerprint())));
+            runner.run(List.of(new EgonColaDdlTargetBO("tianshu_0", "egon_outbox", EgonColaDdlTargetBO.RoleEnum.MASTER_DATA,
+                    primary, outbox, previous.fingerprint())));
+            assertThat(realHistory(primary, "public")).containsExactlyElementsOf(history(predecessor, 3, true, previous.fingerprint()));
+            var command = new String[]{"upgrade-tenant-ingress", "--target-config", target.toString()};
+            for (int attempt = 0; attempt < 2; attempt++) {
+                DdcPersistenceMigrationCli.main(command);
+                assertThat(realHistory(primary, "public")).containsExactlyElementsOf(history(full, 3, true, topology.fingerprint()));
+                assertThat(realHistory(primary, "egon_outbox")).containsExactlyElementsOf(history(outbox, 0, true, topology.fingerprint()));
+            }
+        } finally {
+            Files.deleteIfExists(target);
+        }
+    }
+
     private static EgonColaShardingProperties fixtureTopology(StandardEnvironment environment) {
         return Binder.get(environment).bind(EgonColaShardingProperties.PREFIX, Bindable.of(EgonColaShardingProperties.class))
                 .orElseThrow(() -> new IllegalStateException("Missing Tianshu sharding properties"));
@@ -550,9 +603,20 @@ class DdcI18nTopologyUpgradeTest {
     }
 
     private static Path protectedTargetConfiguration(Properties fixture) throws Exception {
+        return protectedTargetConfiguration(fixture, false);
+    }
+
+    private static Path protectedTargetConfiguration(Properties fixture, boolean includeOutboxQueueRoutes) throws Exception {
         String yaml;
         try (var input = new ClassPathResource("egon-tianshu-persistence.yml").getInputStream()) {
             yaml = new String(input.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        if (includeOutboxQueueRoutes) {
+            String queueRoutes = """
+                        egon_cola_outbox_queue_member: { type: SINGLE, data-source: tianshu_0, schema: egon_outbox }
+                        egon_cola_outbox_queue_lease: { type: SINGLE, data-source: tianshu_0, schema: egon_outbox }
+                        ddl_history:""";
+            yaml = yaml.replace("            ddl_history:", queueRoutes.indent(12).stripTrailing());
         }
         var mapper = new ObjectMapper();
         yaml = yaml.replace("\"${TIANSHU_JDBC_URL:${spring.datasource.url}}\"", mapper.writeValueAsString(fixture.getProperty("jdbcUrl")))

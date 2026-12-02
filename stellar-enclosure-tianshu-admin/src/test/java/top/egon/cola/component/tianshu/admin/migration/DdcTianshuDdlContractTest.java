@@ -123,11 +123,15 @@ class DdcTianshuDdlContractTest {
 
         assertThat(manifest.path("family").asText()).isEqualTo("tianshu");
         assertThat(typedManifest.family()).isEqualTo("tianshu");
-        assertThat(manifest.path("scripts").size()).isEqualTo(12);
+        assertThat(manifest.path("scripts").size()).isEqualTo(13);
         JsonNode receipt = manifest.path("scripts").get(11);
         assertThat(receipt.path("version").asText()).isEqualTo("20261123_001");
         assertThat(receipt.path("path").asText()).isEqualTo("db/egon-mp/V20261123_001__tianshu_metadata_bootstrap_receipt.sql");
         assertThat(receipt.path("sha256").asText()).isEqualTo(sha256(requiredResource(receipt.path("path").asText())));
+        JsonNode ingress = manifest.path("scripts").get(12);
+        assertThat(ingress.path("version").asText()).isEqualTo("20261202_001");
+        assertThat(ingress.path("path").asText()).isEqualTo("db/egon-mp/V20261202_001__tianshu_tenant_ingress.sql");
+        assertThat(ingress.path("sha256").asText()).isEqualTo(sha256(requiredResource(ingress.path("path").asText())));
         JsonNode v001 = manifest.path("scripts").get(0);
         JsonNode v002 = manifest.path("scripts").get(1);
         JsonNode v003 = manifest.path("scripts").get(2);
@@ -169,7 +173,7 @@ class DdcTianshuDdlContractTest {
         assertThat(v010.path("sha256").asText()).isEqualTo(sha256(requiredResource(ROLLOUT_SQL)));
         assertThat(typedManifest.scripts().subList(typedManifest.startingIndex(null), typedManifest.scripts().size()))
                 .extracting(EgonColaDdlManifestBO.ScriptBO::version).containsExactly("20261018_001", "20261022_001",
-                        "20261023_001", "20261028_001", "20261116_001", "20261117_001", "20261118_001", "20261119_001", "20261123_001");
+                        "20261023_001", "20261028_001", "20261116_001", "20261117_001", "20261118_001", "20261119_001", "20261123_001", "20261202_001");
         JsonNode service = manifest.path("scripts").get(10);
         assertThat(service.path("version").asText()).isEqualTo("20261119_001");
         assertThat(service.path("path").asText()).isEqualTo("db/egon-mp/V20261119_001__tianshu_service_observation.sql");
@@ -342,7 +346,8 @@ class DdcTianshuDdlContractTest {
         assertThat(sharding.getTransactionDefaultType()).isEqualTo("LOCAL");
         assertThat(sharding.getDataSources()).singleElement()
                 .satisfies(source -> assertThat(source.role()).isEqualTo(EgonColaShardingProperties.DataSourceRoleEnum.PRIMARY));
-        assertThat(sharding.getTables()).hasSize(44);
+        assertThat(sharding.getTables()).hasSize(46);
+        assertThat(sharding.getTables()).containsKeys("ddc_tenant_ingress_binding", "ddc_tenant_ingress_snapshot");
         assertThat(sharding.getTables().get("ddc_service_observation").type()).isEqualTo("STANDARD_TENANT_ID");
         assertThat(sharding.getTables().get("ddc_config_process_receipt").type()).isEqualTo("STANDARD_TENANT_ID");
         assertThat(sharding.getTables().get("ddc_config_workload_observation")).satisfies(table -> {
@@ -787,8 +792,10 @@ class DdcTianshuDdlContractTest {
     }
 
     private static EgonColaShardingProperties serviceObservationProperties(StandardEnvironment environment) {
-        return Binder.get(environment).bind(EgonColaShardingProperties.PREFIX,
+        var properties = Binder.get(environment).bind(EgonColaShardingProperties.PREFIX,
                 Bindable.of(EgonColaShardingProperties.class)).get();
+        properties.getTables().keySet().removeIf(name -> name.startsWith("ddc_tenant_ingress_"));
+        return properties;
     }
 
     private static EgonColaShardingProperties nativeRolloutProperties(StandardEnvironment environment) {
@@ -813,6 +820,7 @@ class DdcTianshuDdlContractTest {
         // Historical cloud-delivery tests retain the reviewed nine-script/two-route predecessor.
         var tables = new java.util.LinkedHashMap<>(properties.getTables());
         tables.remove("ddc_config_workload_observation"); tables.remove("ddc_service_observation");
+        tables.keySet().removeIf(name -> name.startsWith("ddc_tenant_ingress_"));
         properties.setTables(tables); return properties;
     }
 

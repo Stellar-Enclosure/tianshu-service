@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="top.egon.cola.component.tianshu.admin.dao.DdcTenantIngressSnapshotMapper">
+    <resultMap id="AuthorityRow" type="top.egon.cola.component.tianshu.admin.model.bo.DdcTenantIngressLeaseRowBO">
+        <constructor>
+            <arg column="host" javaType="string"/>
+            <arg column="identity_tenant_id" javaType="_long"/>
+            <arg column="revision" javaType="_long"/>
+            <arg column="fence" javaType="_long"/>
+            <arg column="revision_fence" javaType="_long"/>
+            <arg column="revoked" javaType="_boolean"/>
+            <arg column="state" javaType="string"/>
+            <arg column="digest" javaType="string"/>
+            <arg column="material" javaType="string"/>
+        </constructor>
+    </resultMap>
+
+    <select id="selectAuthorityBatch" resultMap="AuthorityRow" timeout="3" useCache="false">
+        SELECT b.host, b.identity_tenant_id, s.revision, b.fence,
+               s.fence AS revision_fence, b.revoked, s.state, s.digest, s.material
+        FROM ddc_tenant_ingress_snapshot s
+        JOIN ddc_tenant_ingress_binding b ON b.tenant_id = s.tenant_id AND b.id = s.binding_id
+        WHERE s.tenant_id = #{ownerTenantId} AND b.tenant_id = #{ownerTenantId}
+          AND s.deleted_at IS NULL AND b.deleted_at IS NULL
+          AND b.environment = #{environment}
+          AND jsonb_exists_any(jsonb_path_query_array(CAST(s.material AS jsonb), '$.apps[*].appCode'),
+              string_to_array(#{allowedApps}, ','))
+          AND (
+              (b.revoked = false AND s.fence = b.fence AND s.state IN ('PREPARED', 'SERVING'))
+              OR jsonb_exists(CAST(#{knownRevisions} AS jsonb), CONCAT(b.host, '/', s.revision))
+          )
+        ORDER BY b.host, s.revision
+        LIMIT #{maxRows}
+    </select>
+</mapper>

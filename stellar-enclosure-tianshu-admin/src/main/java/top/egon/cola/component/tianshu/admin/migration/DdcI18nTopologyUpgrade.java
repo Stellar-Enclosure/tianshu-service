@@ -5,6 +5,7 @@ import org.springframework.core.io.support.ResourcePatternResolver;
 import top.egon.cola.component.common.mybatis.ddl.EgonColaDdlManifestBO;
 import top.egon.cola.component.common.mybatis.ddl.EgonColaDdlTargetBO;
 import top.egon.cola.component.common.mybatis.ddl.EgonColaPostgreDdlRunner;
+import top.egon.cola.component.tianshu.admin.config.DdcTenantIngressPersistenceGuard;
 
 import javax.sql.DataSource;
 import java.io.IOException;
@@ -65,6 +66,11 @@ final class DdcI18nTopologyUpgrade {
         return this;
     }
 
+    DdcI18nTopologyUpgrade tenantIngress() {
+        plan = UpgradePlan.TENANT_INGRESS;
+        return this;
+    }
+
     void upgrade() {
         validateManifests();
         try {
@@ -113,6 +119,7 @@ final class DdcI18nTopologyUpgrade {
         if (plan == UpgradePlan.CLOUD_DELIVERY) validateCloudDeliveryPrefix();
         if (plan == UpgradePlan.NATIVE_CONFIG_ROLLOUT) validateNativeConfigRolloutPrefix();
         if (plan == UpgradePlan.SERVICE_OBSERVATION) validateServiceObservationPrefix();
+        if (plan == UpgradePlan.TENANT_INGRESS) validateTenantIngressPrefix();
         for (var manifest : List.of(tianshuManifest, outboxManifest)) {
             for (var script : manifest.scripts()) {
                 try {
@@ -164,6 +171,16 @@ final class DdcI18nTopologyUpgrade {
         if (!"0e2711e9aa749579ff3e0685f93aa031a00514c01bff2bfc78f3cde4b487ada8"
                 .equals(tianshuManifest.scripts().get(9).sha256())) {
             throw new IllegalStateException("TIANSHU_SERVICE_OBSERVATION_UPGRADE_PREDECESSOR_MANIFEST_MISMATCH");
+        }
+    }
+
+    private void validateTenantIngressPrefix() {
+        validateServiceObservationPrefix();
+        if (!"637634475e14ced4476be91b148bb091fd85c25446144d9be5f76be74668e19c"
+                .equals(tianshuManifest.scripts().get(10).sha256())
+                || !"80b9c5626e0d7a2d8379651d798f5e6c0a978b3843deee50a64afe99491ddd23"
+                .equals(tianshuManifest.scripts().get(11).sha256())) {
+            throw new IllegalStateException("TIANSHU_TENANT_INGRESS_UPGRADE_PREDECESSOR_MANIFEST_MISMATCH");
         }
     }
 
@@ -381,7 +398,12 @@ final class DdcI18nTopologyUpgrade {
         SERVICE_OBSERVATION(List.of("20260922_001", "20260928_001", "20261017_001", "20261018_001",
                 "20261022_001", "20261023_001", "20261028_001", "20261116_001", "20261117_001", "20261118_001", "20261119_001"),
                 "db/egon-mp/V20261119_001__tianshu_service_observation.sql",
-                List.of("ddc_service_observation_t0"), "upgrade-service-observation");
+                List.of("ddc_service_observation_t0"), "upgrade-service-observation"),
+        TENANT_INGRESS(List.of("20260922_001", "20260928_001", "20261017_001", "20261018_001",
+                "20261022_001", "20261023_001", "20261028_001", "20261116_001", "20261117_001", "20261118_001",
+                "20261119_001", "20261123_001", DdcTenantIngressPersistenceGuard.SCHEMA_VERSION),
+                "db/egon-mp/V20261202_001__tianshu_tenant_ingress.sql",
+                DdcTenantIngressPersistenceGuard.TABLES.stream().map(table -> table + "_t0").toList(), "upgrade-tenant-ingress");
         private final List<String> versions;
         private final String script;
         private final List<String> tables;
