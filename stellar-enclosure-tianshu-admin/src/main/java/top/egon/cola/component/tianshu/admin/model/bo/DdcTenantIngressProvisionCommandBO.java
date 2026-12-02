@@ -16,7 +16,7 @@ public record DdcTenantIngressProvisionCommandBO(
         if (!changeId(changeId) || !changeId(originChangeId) || !decimal(desiredRevision)
                 || !matches(bindingCode, "(?=.{3,32}$)(?!auth-)[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
                 || !matches(requestDigest, "[0-9a-f]{64}") || !matches(environment, "[a-z][a-z0-9-]{0,31}")
-                || name == null || name.isBlank() || name.length() > 200 || !name.equals(name.strip())
+                || name == null || name.isBlank() || name.codePointCount(0, name.length()) > 200 || !name.equals(name.strip())
                 || name.chars().anyMatch(Character::isISOControl)
                 || !TenantIngressFormats.appHost(host) || !host.startsWith(bindingCode + ".")
                 || !("auth-" + host).equals(authHost)
