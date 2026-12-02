@@ -345,6 +345,11 @@ public class DdcTenantIngressPublicationService {
         LocalDateTime now = LocalDateTime.ofInstant(occurredAt, ZoneOffset.UTC);
         if (!management.retryTask(task, now)) throw conflict(RETRY_CONFLICT);
         management.changeDesiredState(desired, PUBLISHING, attempt);
+        for (var step : management.steps(task.getChangeId())) {
+            if (FAILED.equals(step.state())) {
+                management.beginStep(task.getChangeId(), step.code(), step.step(), step.requestDigest());
+            }
+        }
         task.setPlatformEvidence(evidence("PROVISIONING")).setStatus(PUBLISHING).setAttemptCount(attempt)
                 .setFailureStage(null).setErrorMessage(null).setDispatchedAt(null).setCompletedAt(null).setUpdatedAt(now);
         recordAccepted(task, RETRY_METHOD, started);

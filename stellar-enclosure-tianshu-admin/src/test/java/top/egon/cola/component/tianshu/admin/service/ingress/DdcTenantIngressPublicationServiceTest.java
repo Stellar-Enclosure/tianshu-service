@@ -30,6 +30,7 @@ import top.egon.cola.component.tianshu.admin.model.bo.DdcTenantIngressDocumentBO
 import top.egon.cola.component.tianshu.admin.model.bo.DdcTenantIngressDocumentBO.TenantBO;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcTenantIngressIntentBO;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcTenantIngressProvisionCommandBO;
+import top.egon.cola.component.tianshu.admin.model.bo.DdcTenantIngressStepBO;
 import top.egon.cola.component.tianshu.admin.model.dto.DdcConfigPreviewQuery;
 import top.egon.cola.component.tianshu.admin.model.dto.DdcPublishRequest;
 import top.egon.cola.component.tianshu.admin.model.event.DdcTenantIngressChangedEvent;
@@ -274,14 +275,27 @@ class DdcTenantIngressPublicationServiceTest {
     }
 
     @Test
-    void retryUsesSameFailedRevisionAndChangesOnlyTheAttemptAndHint() {
-        var doc = document(adopt("alpha", "201", true));
+    void retryUsesSameRevisionAndRestartsOnlyFailedStepsBeforeAnyHint() {
+        var doc = document(adopt("alpha", "201", true), adopt("bravo", "202", true));
         var f = new Fixture(doc);
         var desired = f.currentDesired(doc, "300", "FAILED", 1);
         var failed = task("300", "FAILED", 1);
         when(f.tasks.findByChangeId("300")).thenReturn(Optional.of(task("300", "FAILED", 1)));
         when(f.tasks.findForUpdateByChangeId("300")).thenReturn(Optional.of(failed));
         when(f.management.retryTask(failed, UTC_NOW)).thenReturn(true);
+        var goodIdentity = new DdcTenantIngressStepBO(1L, "300", "alpha", "IDENTITY", "a".repeat(64),
+                "SUCCEEDED", "{}", null, 1L);
+        var pendingAuthorization = new DdcTenantIngressStepBO(2L, "300", "alpha", "AUTHORIZATION", "b".repeat(64),
+                "PENDING", null, null, 0L);
+        var failedAuthorization = new DdcTenantIngressStepBO(3L, "300", "bravo", "AUTHORIZATION", "c".repeat(64),
+                "FAILED", null, "TENANT_INGRESS_OWNER_UNAVAILABLE", 1L);
+        when(f.management.steps("300")).thenReturn(List.of(goodIdentity, pendingAuthorization, failedAuthorization));
+        when(f.management.beginStep("300", "bravo", "AUTHORIZATION", failedAuthorization.requestDigest()))
+                .thenAnswer(call -> {
+                    assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
+                    return new DdcTenantIngressStepBO(3L, "300", "bravo", "AUTHORIZATION",
+                            failedAuthorization.requestDigest(), "PENDING", null, null, 2L);
+                });
 
         var retry = f.service.retry("300", "caller");
 
@@ -291,7 +305,9 @@ class DdcTenantIngressPublicationServiceTest {
         var order = inOrder(f.management, f.outbox);
         order.verify(f.management).retryTask(failed, UTC_NOW);
         order.verify(f.management).changeDesiredState(desired, "PUBLISHING", 2);
-        order.verify(f.outbox).enqueue(any());
+        order.verify(f.management).beginStep("300", "bravo", "AUTHORIZATION", failedAuthorization.requestDigest());
+        order.verify(f.outbox, times(2)).enqueue(any());
+        verify(f.management, times(1)).beginStep(any(), any(), any(), any());
         assertThat(f.messages.getFirst().messageId())
                 .isEqualTo(DdcTenantIngressChangedEvent.eventId(OWNER, "300", 2, "alpha"))
                 .isNotEqualTo(DdcTenantIngressChangedEvent.eventId(OWNER, "300", 1, "alpha"));
