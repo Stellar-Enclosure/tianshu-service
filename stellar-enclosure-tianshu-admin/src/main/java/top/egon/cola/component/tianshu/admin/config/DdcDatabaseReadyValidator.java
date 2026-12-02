@@ -11,6 +11,8 @@ import org.springframework.core.io.support.ResourcePatternResolver;
 import org.springframework.stereotype.Component;
 import top.egon.cola.component.common.core.validation.ValidationUtils;
 import top.egon.cola.component.common.mybatis.ddl.EgonColaDdlManifestBO;
+import top.egon.cola.component.common.mybatis.routing.EgonColaRoutingProfileBO;
+import top.egon.cola.component.common.mybatis.sharding.EgonColaShardingProperties;
 import top.egon.cola.component.outbox.migration.OutboxManagedDdlInitializer;
 import top.egon.cola.component.outbox.persistence.OutboxSchemaMetadataValidator;
 
@@ -200,6 +202,12 @@ public class DdcDatabaseReadyValidator implements SmartInitializingSingleton {
     @Qualifier("egonColaShardingRouteFingerprint")
     private final String routeFingerprint;
 
+    @Qualifier("egon.cola.component.mybatis-plus.sharding-top.egon.cola.component.common.mybatis.sharding.EgonColaShardingProperties")
+    private final EgonColaShardingProperties sharding;
+
+    @Qualifier("egonColaRoutingProfiles")
+    private final Map<String, EgonColaRoutingProfileBO> routingProfiles;
+
     @Qualifier("outboxStateMachineObjectMapper")
     private final ObjectMapper objectMapper;
 
@@ -212,6 +220,9 @@ public class DdcDatabaseReadyValidator implements SmartInitializingSingleton {
     public void afterSingletonsInstantiated() {
         DataSource primary = outboxDdlInitializer.physicalMetadataDataSource(routeFingerprint);
         EgonColaDdlManifestBO manifest = loadTianshuManifest();
+        if (DdcTenantIngressManagementPersistenceGuard.includes(manifest)) {
+            DdcTenantIngressManagementPersistenceGuard.requireRoutes(sharding, routingProfiles);
+        }
         validateTianshuSchema(primary, routeFingerprint, manifest);
         outboxSchemaMetadataValidator.validate();
         log.info("Tianshu database readiness validated: tables={} routeFingerprint={}",
@@ -263,6 +274,9 @@ public class DdcDatabaseReadyValidator implements SmartInitializingSingleton {
             }
             if (manifest.scripts().stream().anyMatch(script -> DdcTenantIngressPersistenceGuard.SCHEMA_VERSION.equals(script.version()))) {
                 validateTenantIngressTables(metadata, connection);
+            }
+            if (DdcTenantIngressManagementPersistenceGuard.includes(manifest)) {
+                DdcTenantIngressManagementPersistenceGuard.validateSchema(metadata, connection);
             }
             validateHistory(connection, manifest, routeFingerprint);
         } catch (SQLException failure) {

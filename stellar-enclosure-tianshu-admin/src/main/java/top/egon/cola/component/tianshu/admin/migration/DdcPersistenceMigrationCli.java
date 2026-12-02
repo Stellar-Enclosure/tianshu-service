@@ -38,6 +38,7 @@ import top.egon.cola.component.outbox.migration.OutboxManagedDdlInitializer;
 import top.egon.cola.component.outbox.persistence.OutboxSchemaMetadataValidator;
 import top.egon.cola.component.tianshu.admin.config.DdcDatabaseReadyValidator;
 import top.egon.cola.component.tianshu.admin.config.DdcTenantIngressPersistenceGuard;
+import top.egon.cola.component.tianshu.admin.config.DdcTenantIngressManagementPersistenceGuard;
 
 import javax.sql.DataSource;
 import java.io.IOException;
@@ -96,6 +97,7 @@ public final class DdcPersistenceMigrationCli {
             case "upgrade-native-config-rollout" -> Mode.UPGRADE_NATIVE_CONFIG_ROLLOUT;
             case "upgrade-service-observation" -> Mode.UPGRADE_SERVICE_OBSERVATION;
             case "upgrade-tenant-ingress" -> Mode.UPGRADE_TENANT_INGRESS;
+            case "upgrade-tenant-ingress-management" -> Mode.UPGRADE_TENANT_INGRESS_MANAGEMENT;
             case "import" -> Mode.IMPORT;
             case "verify" -> Mode.VERIFY;
             default -> throw usageFailure();
@@ -198,6 +200,9 @@ public final class DdcPersistenceMigrationCli {
             if (mode == Mode.UPGRADE_TENANT_INGRESS && !storageProperties.getPreviousRouteFingerprints().isEmpty()) {
                 throw new IllegalStateException("TIANSHU_TENANT_INGRESS_UPGRADE_UNCHANGED_HISTORY_REQUIRED");
             }
+            if (mode == Mode.UPGRADE_TENANT_INGRESS_MANAGEMENT && !storageProperties.getPreviousRouteFingerprints().isEmpty()) {
+                throw new IllegalStateException("TIANSHU_TENANT_INGRESS_MANAGEMENT_UPGRADE_UNCHANGED_HISTORY_REQUIRED");
+            }
             byte[] yaml = yamlLoader.load(shardingProperties);
             var topology = topologyValidator.validate(shardingProperties, yaml);
             EgonColaShardingProperties previousProperties = isAdditiveTopologyUpgrade(mode)
@@ -213,9 +218,14 @@ public final class DdcPersistenceMigrationCli {
                     : mode == Mode.UPGRADE_SERVICE_OBSERVATION
                     ? priorServiceObservationTopology(shardingProperties, previousProperties, topology, yamlLoader, topologyValidator)
                     : mode == Mode.UPGRADE_TENANT_INGRESS
-                    ? priorTenantIngressTopology(shardingProperties, previousProperties, topology, yamlLoader, topologyValidator) : null;
+                    ? priorTenantIngressTopology(shardingProperties, previousProperties, topology, yamlLoader, topologyValidator)
+                    : mode == Mode.UPGRADE_TENANT_INGRESS_MANAGEMENT
+                    ? priorTenantIngressManagementTopology(shardingProperties, previousProperties, topology, yamlLoader, topologyValidator) : null;
             EgonColaDdlManifestBO tianshuManifest = manifestForMode(mode, loadManifest(
                     resources, objectMapper, validationUtils, TIANSHU_MANIFEST_RESOURCE, "tianshu"));
+            if (DdcTenantIngressManagementPersistenceGuard.includes(tianshuManifest)) {
+                DdcTenantIngressManagementPersistenceGuard.requireRoutes(shardingProperties, topology.profiles());
+            }
             EgonColaPostgreDdlRunner ddlRunner = new EgonColaPostgreDdlRunner(
                     validationUtils, resources, Clock.systemUTC(), mybatisProperties.getDdl().getLockTimeout(),
                     mybatisProperties.getDdl().getStatementTimeout());
@@ -263,6 +273,7 @@ public final class DdcPersistenceMigrationCli {
                     if (mode == Mode.UPGRADE_NATIVE_CONFIG_ROLLOUT) upgrade.nativeConfigRollout();
                     if (mode == Mode.UPGRADE_SERVICE_OBSERVATION) upgrade.serviceObservation();
                     if (mode == Mode.UPGRADE_TENANT_INGRESS) upgrade.tenantIngress();
+                    if (mode == Mode.UPGRADE_TENANT_INGRESS_MANAGEMENT) upgrade.tenantIngressManagement();
                     upgrade.upgrade();
                     log.info("Tianshu metadata topology upgrade completed: mode={} routeFingerprint={}", mode, topology.fingerprint());
                     return topology.fingerprint();
@@ -560,25 +571,43 @@ public final class DdcPersistenceMigrationCli {
             EgonColaShardingTopologyValidator.TopologyBO currentTopology, EgonColaShardingYamlLoader loader,
             EgonColaShardingTopologyValidator validator) {
         DdcTenantIngressPersistenceGuard.requireRoutes(current, currentTopology.profiles());
-        if (current == previous) throw new IllegalStateException("TIANSHU_TENANT_INGRESS_UPGRADE_INDEPENDENT_BIND_REQUIRED");
+        return priorTenantIngressRoutes(current, previous, currentTopology, loader, validator,
+                DdcTenantIngressPersistenceGuard.TABLES, "TIANSHU_TENANT_INGRESS_UPGRADE");
+    }
+
+    static EgonColaShardingTopologyValidator.TopologyBO priorTenantIngressManagementTopology(
+            EgonColaShardingProperties current, EgonColaShardingProperties previous,
+            EgonColaShardingTopologyValidator.TopologyBO currentTopology, EgonColaShardingYamlLoader loader,
+            EgonColaShardingTopologyValidator validator) {
+        DdcTenantIngressManagementPersistenceGuard.requireRoutes(current, currentTopology.profiles());
+        return priorTenantIngressRoutes(current, previous, currentTopology, loader, validator,
+                DdcTenantIngressManagementPersistenceGuard.TABLES, "TIANSHU_TENANT_INGRESS_MANAGEMENT_UPGRADE");
+    }
+
+    private static EgonColaShardingTopologyValidator.TopologyBO priorTenantIngressRoutes(
+            EgonColaShardingProperties current, EgonColaShardingProperties previous,
+            EgonColaShardingTopologyValidator.TopologyBO currentTopology, EgonColaShardingYamlLoader loader,
+            EgonColaShardingTopologyValidator validator, List<String> addedTables, String errorPrefix) {
+        if (current == previous) throw new IllegalStateException(errorPrefix + "_INDEPENDENT_BIND_REQUIRED");
         var tables = new LinkedHashMap<>(previous.getTables());
-        DdcTenantIngressPersistenceGuard.TABLES.forEach(tables::remove);
+        addedTables.forEach(tables::remove);
         previous.setTables(tables);
         var previousTopology = validator.validate(previous, loader.load(previous));
         var expected = new java.util.TreeMap<>(currentTopology.profiles());
-        DdcTenantIngressPersistenceGuard.TABLES.forEach(expected::remove);
+        addedTables.forEach(expected::remove);
         if (!expected.equals(previousTopology.profiles()) || !currentTopology.schemas().equals(previousTopology.schemas())
                 || !currentTopology.broadcastTables().equals(previousTopology.broadcastTables())
                 || currentTopology.fingerprint().equals(previousTopology.fingerprint())) {
-            throw new IllegalStateException("TIANSHU_TENANT_INGRESS_UPGRADE_ADDITIVE_TOPOLOGY_REQUIRED");
+            throw new IllegalStateException(errorPrefix + "_ADDITIVE_TOPOLOGY_REQUIRED");
         }
         return previousTopology;
     }
 
     static EgonColaShardingProperties propertiesForMode(Mode mode, EgonColaShardingProperties properties) {
-        if (isAdditiveTopologyUpgrade(mode) && mode != Mode.UPGRADE_TENANT_INGRESS) {
+        if (isAdditiveTopologyUpgrade(mode) && mode != Mode.UPGRADE_TENANT_INGRESS_MANAGEMENT) {
             var tables = new LinkedHashMap<>(properties.getTables());
-            DdcTenantIngressPersistenceGuard.TABLES.forEach(tables::remove);
+            DdcTenantIngressManagementPersistenceGuard.TABLES.forEach(tables::remove);
+            if (mode != Mode.UPGRADE_TENANT_INGRESS) DdcTenantIngressPersistenceGuard.TABLES.forEach(tables::remove);
             properties.setTables(tables);
         }
         if (mode == Mode.UPGRADE_I18N || mode == Mode.UPGRADE_LIST_TEMPLATES
@@ -593,7 +622,7 @@ public final class DdcPersistenceMigrationCli {
     private static boolean isAdditiveTopologyUpgrade(Mode mode) {
         return switch (mode) {
             case UPGRADE_I18N, UPGRADE_LIST_TEMPLATES, UPGRADE_CLOUD_DELIVERY, UPGRADE_NATIVE_CONFIG_ROLLOUT,
-                 UPGRADE_SERVICE_OBSERVATION, UPGRADE_TENANT_INGRESS -> true;
+                 UPGRADE_SERVICE_OBSERVATION, UPGRADE_TENANT_INGRESS, UPGRADE_TENANT_INGRESS_MANAGEMENT -> true;
             default -> false;
         };
     }
@@ -601,7 +630,8 @@ public final class DdcPersistenceMigrationCli {
     static EgonColaDdlManifestBO manifestForMode(Mode mode, EgonColaDdlManifestBO manifest) {
         int size = mode == Mode.UPGRADE_I18N ? 5 : mode == Mode.UPGRADE_LIST_TEMPLATES ? 7
                 : mode == Mode.UPGRADE_CLOUD_DELIVERY ? 9 : mode == Mode.UPGRADE_NATIVE_CONFIG_ROLLOUT ? 10
-                : mode == Mode.UPGRADE_SERVICE_OBSERVATION ? 11 : manifest.scripts().size();
+                : mode == Mode.UPGRADE_SERVICE_OBSERVATION ? 11
+                : mode == Mode.UPGRADE_TENANT_INGRESS ? 13 : manifest.scripts().size();
         if (manifest.scripts().size() < size) throw new IllegalStateException("TIANSHU_UPGRADE_MANIFEST_PREFIX_REQUIRED");
         return size == manifest.scripts().size() ? manifest : new EgonColaDdlManifestBO(
                 manifest.family(), List.copyOf(manifest.scripts().subList(0, size)), manifest.freshBaselineVersion());
@@ -678,7 +708,8 @@ public final class DdcPersistenceMigrationCli {
                             case VERIFY -> importService.verifyDatabase(
                                     sourceConnection, targetConnection, mapping, targetRouteFingerprint, tableStrategy);
                             case INITIALIZE, UPGRADE_I18N, UPGRADE_LIST_TEMPLATES, UPGRADE_OUTBOX, UPGRADE_CLOUD_DELIVERY,
-                                    UPGRADE_NATIVE_CONFIG_ROLLOUT, UPGRADE_SERVICE_OBSERVATION, UPGRADE_TENANT_INGRESS -> throw usageFailure();
+                                    UPGRADE_NATIVE_CONFIG_ROLLOUT, UPGRADE_SERVICE_OBSERVATION, UPGRADE_TENANT_INGRESS,
+                                    UPGRADE_TENANT_INGRESS_MANAGEMENT -> throw usageFailure();
                         };
                     }
                 }
@@ -906,7 +937,7 @@ public final class DdcPersistenceMigrationCli {
     }
 
     private static IllegalArgumentException usageFailure() {
-        return new IllegalArgumentException("USAGE: DdcPersistenceMigrationCli <validate|initialize|upgrade-i18n|upgrade-list-templates|upgrade-outbox|upgrade-cloud-delivery|upgrade-native-config-rollout|upgrade-service-observation|upgrade-tenant-ingress|import|verify> "
+        return new IllegalArgumentException("USAGE: DdcPersistenceMigrationCli <validate|initialize|upgrade-i18n|upgrade-list-templates|upgrade-outbox|upgrade-cloud-delivery|upgrade-native-config-rollout|upgrade-service-observation|upgrade-tenant-ingress|upgrade-tenant-ingress-management|import|verify> "
                 + "[--source-config <file> --target-config <file> --mapping <file> --report-dir <directory>]");
     }
 
@@ -920,6 +951,7 @@ public final class DdcPersistenceMigrationCli {
         UPGRADE_NATIVE_CONFIG_ROLLOUT,
         UPGRADE_SERVICE_OBSERVATION,
         UPGRADE_TENANT_INGRESS,
+        UPGRADE_TENANT_INGRESS_MANAGEMENT,
         IMPORT,
         VERIFY
     }

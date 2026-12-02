@@ -6,6 +6,7 @@ import top.egon.cola.component.common.mybatis.ddl.EgonColaDdlManifestBO;
 import top.egon.cola.component.common.mybatis.ddl.EgonColaDdlTargetBO;
 import top.egon.cola.component.common.mybatis.ddl.EgonColaPostgreDdlRunner;
 import top.egon.cola.component.tianshu.admin.config.DdcTenantIngressPersistenceGuard;
+import top.egon.cola.component.tianshu.admin.config.DdcTenantIngressManagementPersistenceGuard;
 
 import javax.sql.DataSource;
 import java.io.IOException;
@@ -20,6 +21,7 @@ import java.sql.SQLException;
 import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.stream.Stream;
 
 /** Explicit, resumable transition for a reviewed additive metadata topology. */
 @RequiredArgsConstructor
@@ -68,6 +70,11 @@ final class DdcI18nTopologyUpgrade {
 
     DdcI18nTopologyUpgrade tenantIngress() {
         plan = UpgradePlan.TENANT_INGRESS;
+        return this;
+    }
+
+    DdcI18nTopologyUpgrade tenantIngressManagement() {
+        plan = UpgradePlan.TENANT_INGRESS_MANAGEMENT;
         return this;
     }
 
@@ -120,6 +127,7 @@ final class DdcI18nTopologyUpgrade {
         if (plan == UpgradePlan.NATIVE_CONFIG_ROLLOUT) validateNativeConfigRolloutPrefix();
         if (plan == UpgradePlan.SERVICE_OBSERVATION) validateServiceObservationPrefix();
         if (plan == UpgradePlan.TENANT_INGRESS) validateTenantIngressPrefix();
+        if (plan == UpgradePlan.TENANT_INGRESS_MANAGEMENT) validateTenantIngressManagementPrefix();
         for (var manifest : List.of(tianshuManifest, outboxManifest)) {
             for (var script : manifest.scripts()) {
                 try {
@@ -181,6 +189,14 @@ final class DdcI18nTopologyUpgrade {
                 || !"80b9c5626e0d7a2d8379651d798f5e6c0a978b3843deee50a64afe99491ddd23"
                 .equals(tianshuManifest.scripts().get(11).sha256())) {
             throw new IllegalStateException("TIANSHU_TENANT_INGRESS_UPGRADE_PREDECESSOR_MANIFEST_MISMATCH");
+        }
+    }
+
+    private void validateTenantIngressManagementPrefix() {
+        validateTenantIngressPrefix();
+        if (!"983eab7204211f46d352b9cdefafad5ebc3b813d75a105abde58b9fbd3637cb6"
+                .equals(tianshuManifest.scripts().get(12).sha256())) {
+            throw new IllegalStateException("TIANSHU_TENANT_INGRESS_MANAGEMENT_UPGRADE_PREDECESSOR_MANIFEST_MISMATCH");
         }
     }
 
@@ -403,7 +419,12 @@ final class DdcI18nTopologyUpgrade {
                 "20261022_001", "20261023_001", "20261028_001", "20261116_001", "20261117_001", "20261118_001",
                 "20261119_001", "20261123_001", DdcTenantIngressPersistenceGuard.SCHEMA_VERSION),
                 "db/egon-mp/V20261202_001__tianshu_tenant_ingress.sql",
-                DdcTenantIngressPersistenceGuard.TABLES.stream().map(table -> table + "_t0").toList(), "upgrade-tenant-ingress");
+                DdcTenantIngressPersistenceGuard.TABLES.stream().map(table -> table + "_t0").toList(), "upgrade-tenant-ingress"),
+        TENANT_INGRESS_MANAGEMENT(Stream.concat(TENANT_INGRESS.versions.stream(),
+                Stream.of(DdcTenantIngressManagementPersistenceGuard.SCHEMA_VERSION)).toList(),
+                "db/egon-mp/V20261202_002__tianshu_tenant_ingress_management.sql",
+                DdcTenantIngressManagementPersistenceGuard.TABLES.stream().map(table -> table + "_t0").toList(),
+                "upgrade-tenant-ingress-management");
         private final List<String> versions;
         private final String script;
         private final List<String> tables;

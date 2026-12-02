@@ -65,6 +65,11 @@
       "version": "20261202_001",
       "path": "db/egon-mp/V20261202_001__tianshu_tenant_ingress.sql",
       "sha256": "983eab7204211f46d352b9cdefafad5ebc3b813d75a105abde58b9fbd3637cb6"
+    },
+    {
+      "version": "20261202_002",
+      "path": "db/egon-mp/V20261202_002__tianshu_tenant_ingress_management.sql",
+      "sha256": "6e4d1f839edbe64a65a6a1d543fe7147f09a8b0eabf8b05407d6af6f25d15d34"
     }
   ],
   "freshBaselineVersion": "20261018_001"

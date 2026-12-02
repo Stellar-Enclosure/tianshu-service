@@ -59,6 +59,28 @@ import static org.mockito.Mockito.when;
 
 class DdcTianshuDdlContractTest {
 
+    @Test
+    void tenantIngressManagementAddsOneManagedVersionAndThreeExactRoutes() throws Exception {
+        var manifest = OBJECT_MAPPER.readValue(requiredResource(TIANSHU_MANIFEST), EgonColaDdlManifestBO.class);
+        assertThat(manifest.scripts()).hasSize(14);
+        var phase2 = manifest.scripts().get(12);
+        assertThat(phase2.version()).isEqualTo("20261202_001");
+        assertThat(phase2.sha256()).isEqualTo("983eab7204211f46d352b9cdefafad5ebc3b813d75a105abde58b9fbd3637cb6");
+        var management = manifest.scripts().getLast();
+        assertThat(management.version()).isEqualTo("20261202_002");
+        assertThat(management.path()).isEqualTo("db/egon-mp/V20261202_002__tianshu_tenant_ingress_management.sql");
+        byte[] sql = requiredResource(management.path());
+        assertThat(management.sha256()).isEqualTo(sha256(sql));
+        var tables = List.of("ddc_tenant_ingress_intent", "ddc_tenant_ingress_desired", "ddc_tenant_ingress_step");
+        assertThat(CREATE_TABLE.matcher(new String(sql, java.nio.charset.StandardCharsets.UTF_8)).results()
+                .map(table -> table.group(1)).toList())
+                .containsExactlyInAnyOrderElementsOf(tables.stream().map(table -> table + "_t0").toList());
+        var sharding = Binder.get(cloudTestEnvironment())
+                .bind(EgonColaShardingProperties.PREFIX, Bindable.of(EgonColaShardingProperties.class)).get();
+        assertThat(tables).allSatisfy(table -> assertThat(sharding.getTables().get(table))
+                .isNotNull().satisfies(route -> assertThat(route.type()).isEqualTo("STANDARD_TENANT_ID")));
+    }
+
     private static final String TIANSHU_MANIFEST = "db/egon-mp/repository-manifest.json";
     private static final String OUTBOX_MANIFEST = "db/egon-outbox-mp/manifest.json";
     private static final String TIANSHU_SQL = "db/egon-mp/V20260922_001__tianshu_platform.sql";
@@ -123,7 +145,7 @@ class DdcTianshuDdlContractTest {
 
         assertThat(manifest.path("family").asText()).isEqualTo("tianshu");
         assertThat(typedManifest.family()).isEqualTo("tianshu");
-        assertThat(manifest.path("scripts").size()).isEqualTo(13);
+        assertThat(manifest.path("scripts").size()).isEqualTo(14);
         JsonNode receipt = manifest.path("scripts").get(11);
         assertThat(receipt.path("version").asText()).isEqualTo("20261123_001");
         assertThat(receipt.path("path").asText()).isEqualTo("db/egon-mp/V20261123_001__tianshu_metadata_bootstrap_receipt.sql");
@@ -173,7 +195,8 @@ class DdcTianshuDdlContractTest {
         assertThat(v010.path("sha256").asText()).isEqualTo(sha256(requiredResource(ROLLOUT_SQL)));
         assertThat(typedManifest.scripts().subList(typedManifest.startingIndex(null), typedManifest.scripts().size()))
                 .extracting(EgonColaDdlManifestBO.ScriptBO::version).containsExactly("20261018_001", "20261022_001",
-                        "20261023_001", "20261028_001", "20261116_001", "20261117_001", "20261118_001", "20261119_001", "20261123_001", "20261202_001");
+                        "20261023_001", "20261028_001", "20261116_001", "20261117_001", "20261118_001",
+                        "20261119_001", "20261123_001", "20261202_001", "20261202_002");
         JsonNode service = manifest.path("scripts").get(10);
         assertThat(service.path("version").asText()).isEqualTo("20261119_001");
         assertThat(service.path("path").asText()).isEqualTo("db/egon-mp/V20261119_001__tianshu_service_observation.sql");
@@ -346,7 +369,7 @@ class DdcTianshuDdlContractTest {
         assertThat(sharding.getTransactionDefaultType()).isEqualTo("LOCAL");
         assertThat(sharding.getDataSources()).singleElement()
                 .satisfies(source -> assertThat(source.role()).isEqualTo(EgonColaShardingProperties.DataSourceRoleEnum.PRIMARY));
-        assertThat(sharding.getTables()).hasSize(46);
+        assertThat(sharding.getTables()).hasSize(49);
         assertThat(sharding.getTables()).containsKeys("ddc_tenant_ingress_binding", "ddc_tenant_ingress_snapshot");
         assertThat(sharding.getTables().get("ddc_service_observation").type()).isEqualTo("STANDARD_TENANT_ID");
         assertThat(sharding.getTables().get("ddc_config_process_receipt").type()).isEqualTo("STANDARD_TENANT_ID");
@@ -638,6 +661,22 @@ class DdcTianshuDdlContractTest {
                 .containsExactlyElementsOf(manifest.scripts().subList(0, 7));
         assertThat(DdcPersistenceMigrationCli.manifestForMode(DdcPersistenceMigrationCli.Mode.UPGRADE_CLOUD_DELIVERY, manifest).scripts())
                 .containsExactlyElementsOf(manifest.scripts().subList(0, 9));
+        assertThat(DdcPersistenceMigrationCli.manifestForMode(DdcPersistenceMigrationCli.Mode.UPGRADE_TENANT_INGRESS, manifest).scripts())
+                .containsExactlyElementsOf(manifest.scripts().subList(0, 13));
+    }
+
+    @Test
+    void ingressManagementUpgradeRequiresAnExplicitAbsoluteTargetConfiguration() {
+        assertThat(DdcPersistenceMigrationCli.parseMode(new String[]{"upgrade-tenant-ingress-management",
+                "--target-config", "/protected/ingress.yml"}))
+                .isEqualTo(DdcPersistenceMigrationCli.Mode.UPGRADE_TENANT_INGRESS_MANAGEMENT);
+        for (String[] invalid : List.of(new String[]{"upgrade-tenant-ingress-management"},
+                new String[]{"upgrade-tenant-ingress-management", "--target-config", "relative.yml"},
+                new String[]{"upgrade-tenant-ingress-management", "--target-config", "/protected/target.yml",
+                        "--mapping", "/protected/map.json"})) {
+            assertThatThrownBy(() -> DdcPersistenceMigrationCli.parseMode(invalid))
+                    .hasMessageStartingWith("USAGE:");
+        }
     }
 
     @Test

@@ -1,0 +1,212 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="top.egon.cola.component.tianshu.admin.dao.DdcTenantIngressManagementMapper">
+    <resultMap id="IntentRow" type="top.egon.cola.component.tianshu.admin.model.po.DdcTenantIngressIntentPO" autoMapping="true">
+        <id property="id" column="id"/>
+    </resultMap>
+    <resultMap id="DesiredRow" type="top.egon.cola.component.tianshu.admin.model.po.DdcTenantIngressDesiredPO" autoMapping="true">
+        <id property="id" column="id"/>
+    </resultMap>
+    <resultMap id="AcceptedHead" type="top.egon.cola.component.tianshu.admin.dao.DdcTenantIngressManagementMapper$AcceptedHeadBO">
+        <constructor>
+            <arg column="id" javaType="_long"/>
+            <arg column="config_item_id" javaType="_long"/>
+            <arg column="revision" javaType="_long"/>
+            <arg column="attempt" javaType="_int"/>
+            <arg column="version" javaType="_long"/>
+        </constructor>
+    </resultMap>
+    <resultMap id="StepRow" type="top.egon.cola.component.tianshu.admin.model.po.DdcTenantIngressStepPO" autoMapping="true">
+        <id property="id" column="id"/>
+    </resultMap>
+    <resultMap id="BindingRow" type="top.egon.cola.component.tianshu.admin.model.po.DdcTenantIngressManagementBindingPO" autoMapping="true">
+        <id property="id" column="id"/>
+    </resultMap>
+    <resultMap id="SnapshotRow" type="top.egon.cola.component.tianshu.admin.model.po.DdcTenantIngressSnapshotPO" autoMapping="true">
+        <id property="id" column="id"/>
+    </resultMap>
+
+    <sql id="AuditColumns">id, tenant_id, create_user_id, create_time, update_user_id, update_time, deleted_at, version</sql>
+    <sql id="InsertAuditValues">
+        #{row.id}, #{row.tenantId}, #{row.createUserId}, #{row.createTime}, #{row.updateUserId}, #{row.updateTime}, NULL, 0
+    </sql>
+    <sql id="AdvanceAudit">
+        version = version + 1, update_user_id = #{context.actor}, update_time = #{context.now}
+    </sql>
+    <sql id="IntentColumns">
+        <include refid="AuditColumns"/>, environment, code, host, auth_host, mode, requested_adopt_id,
+        initial_admin_subject, identity_tenant_id, origin_change_id, origin_revision, origin_digest, origin_definition,
+        fence, revoked
+    </sql>
+    <sql id="IntentScope">tenant_id = #{tenantId} AND environment = #{environment} AND deleted_at IS NULL</sql>
+
+    <select id="selectIntents" resultMap="IntentRow" useCache="false">
+        SELECT <include refid="IntentColumns"/> FROM ddc_tenant_ingress_intent
+        WHERE <include refid="IntentScope"/> ORDER BY code
+    </select>
+    <select id="lockIntents" resultMap="IntentRow" useCache="false" flushCache="true">
+        SELECT <include refid="IntentColumns"/> FROM ddc_tenant_ingress_intent
+        WHERE <include refid="IntentScope"/> ORDER BY code FOR UPDATE
+    </select>
+    <select id="lockIntent" resultMap="IntentRow" useCache="false" flushCache="true">
+        SELECT <include refid="IntentColumns"/> FROM ddc_tenant_ingress_intent
+        WHERE tenant_id = #{tenantId} AND id = #{id} AND deleted_at IS NULL FOR UPDATE
+    </select>
+    <insert id="insertIntent">
+        INSERT INTO ddc_tenant_ingress_intent (
+            <include refid="AuditColumns"/>, environment, code, host, auth_host, mode,
+            requested_adopt_id, initial_admin_subject, origin_change_id, origin_revision, origin_digest,
+            origin_definition, fence, revoked
+        ) VALUES (
+            <include refid="InsertAuditValues"/>, #{row.environment}, #{row.code}, #{row.host}, #{row.authHost}, #{row.mode},
+            #{row.requestedAdoptId,jdbcType=BIGINT}, #{row.initialAdminSubject,jdbcType=VARCHAR}, #{row.originChangeId},
+            #{row.originRevision}, #{row.originDigest}, #{row.originDefinition}, #{row.fence}, #{row.revoked}
+        ) ON CONFLICT DO NOTHING
+    </insert>
+    <sql id="IntentFence">
+        tenant_id = #{context.tenantId} AND id = #{intent.id} AND version = #{intent.version}
+        AND fence = #{intent.fence} AND deleted_at IS NULL
+    </sql>
+    <update id="attachIdentity">
+        UPDATE ddc_tenant_ingress_intent
+        SET identity_tenant_id = #{identityTenantId}, <include refid="AdvanceAudit"/>
+        WHERE <include refid="IntentFence"/> AND identity_tenant_id IS NULL
+    </update>
+    <update id="advanceIntentFence">
+        UPDATE ddc_tenant_ingress_intent
+        SET fence = fence + 1, revoked = #{revoked}, <include refid="AdvanceAudit"/>
+        WHERE <include refid="IntentFence"/>
+    </update>
+
+    <select id="selectDesired" resultMap="DesiredRow" useCache="false">
+        SELECT <include refid="AuditColumns"/>, config_item_id, revision, change_id,
+               material, digest, state, attempt
+        FROM ddc_tenant_ingress_desired
+        WHERE tenant_id = #{tenantId} AND config_item_id = #{configItemId} AND revision = #{revision}
+          AND deleted_at IS NULL
+    </select>
+    <select id="lockAcceptedHead" resultMap="AcceptedHead" useCache="false" flushCache="true">
+        SELECT d.id, d.config_item_id, d.revision, d.attempt, d.version
+        FROM ddc_tenant_ingress_desired d
+        JOIN ddc_config_item c ON c.tenant_id = d.tenant_id AND c.id = d.config_item_id
+        WHERE d.tenant_id = #{tenantId} AND c.tenant_id = #{tenantId} AND d.change_id = #{changeId}
+          AND d.deleted_at IS NULL AND c.deleted_at IS NULL AND c.deleted = false
+          AND c.published_version = d.revision AND d.state IN ('PUBLISHING', 'FAILED')
+        FOR UPDATE OF c
+    </select>
+    <insert id="insertDesired">
+        INSERT INTO ddc_tenant_ingress_desired (
+            <include refid="AuditColumns"/>, config_item_id, revision, change_id, material, digest, state, attempt
+        ) VALUES (
+            <include refid="InsertAuditValues"/>, #{row.configItemId}, #{row.revision}, #{row.changeId},
+            #{row.material}, #{row.digest}, #{row.state}, #{row.attempt}
+        )
+    </insert>
+    <update id="updateDesired">
+        UPDATE ddc_tenant_ingress_desired
+        SET state = #{state}, attempt = #{attempt}, <include refid="AdvanceAudit"/>
+        WHERE tenant_id = #{context.tenantId} AND id = #{desired.id} AND config_item_id = #{desired.configItemId}
+          AND change_id = #{desired.changeId} AND revision = #{desired.revision} AND version = #{desired.version}
+          AND attempt = #{desired.attempt} AND state = #{desired.state} AND deleted_at IS NULL
+    </update>
+
+    <sql id="StepColumns">
+        <include refid="AuditColumns"/>, change_id, code, step, request_digest, state, result, error_code
+    </sql>
+    <select id="selectStep" resultMap="StepRow" useCache="false">
+        SELECT <include refid="StepColumns"/> FROM ddc_tenant_ingress_step
+        WHERE tenant_id = #{tenantId} AND change_id = #{changeId} AND code = #{code} AND step = #{step}
+          AND deleted_at IS NULL
+    </select>
+    <select id="selectSteps" resultMap="StepRow" useCache="false">
+        SELECT <include refid="StepColumns"/> FROM ddc_tenant_ingress_step
+        WHERE tenant_id = #{tenantId} AND change_id = #{changeId} AND deleted_at IS NULL ORDER BY code, step
+    </select>
+    <insert id="insertStep">
+        INSERT INTO ddc_tenant_ingress_step (
+            <include refid="AuditColumns"/>, change_id, code, step, request_digest, state
+        ) VALUES (
+            <include refid="InsertAuditValues"/>, #{row.changeId}, #{row.code}, #{row.step}, #{row.requestDigest}, #{row.state}
+        )
+    </insert>
+    <sql id="StepFence">
+        tenant_id = #{context.tenantId} AND id = #{step.id} AND change_id = #{step.changeId} AND code = #{step.code}
+        AND step = #{step.step} AND request_digest = #{step.requestDigest} AND version = #{step.version} AND deleted_at IS NULL
+    </sql>
+    <update id="restartStep">
+        UPDATE ddc_tenant_ingress_step
+        SET state = 'PENDING', error_code = NULL, <include refid="AdvanceAudit"/>
+        WHERE <include refid="StepFence"/> AND state = 'FAILED'
+    </update>
+    <update id="finishStep">
+        UPDATE ddc_tenant_ingress_step
+        SET state = #{state}, result = #{result,jdbcType=VARCHAR}, error_code = #{errorCode,jdbcType=VARCHAR},
+            <include refid="AdvanceAudit"/>
+        WHERE <include refid="StepFence"/> AND state = 'PENDING'
+    </update>
+
+    <select id="lockBinding" resultMap="BindingRow" useCache="false" flushCache="true">
+        SELECT <include refid="AuditColumns"/>, environment, host, identity_tenant_id, fence, revoked
+        FROM ddc_tenant_ingress_binding
+        WHERE tenant_id = #{tenantId} AND environment = #{environment} AND host = #{host}
+          AND deleted_at IS NULL FOR UPDATE
+    </select>
+    <insert id="insertBinding">
+        INSERT INTO ddc_tenant_ingress_binding (
+            <include refid="AuditColumns"/>, environment, host, identity_tenant_id, fence, revoked
+        ) VALUES (
+            <include refid="InsertAuditValues"/>, #{row.environment}, #{row.host}, #{row.identityTenantId}, #{row.fence}, #{row.revoked}
+        )
+    </insert>
+    <update id="advanceBindingFence">
+        UPDATE ddc_tenant_ingress_binding
+        SET fence = fence + 1, revoked = #{revoked}, <include refid="AdvanceAudit"/>
+        WHERE tenant_id = #{context.tenantId} AND id = #{id} AND fence = #{fence} AND version = #{version}
+          AND deleted_at IS NULL
+    </update>
+    <select id="countActiveSnapshots" resultType="int" useCache="false">
+        SELECT count(*) FROM ddc_tenant_ingress_snapshot s
+        JOIN ddc_tenant_ingress_binding b ON b.tenant_id = s.tenant_id AND b.id = s.binding_id
+        WHERE s.tenant_id = #{tenantId} AND b.tenant_id = #{tenantId}
+          AND s.deleted_at IS NULL AND b.deleted_at IS NULL AND b.environment = #{environment}
+          AND b.revoked = false AND s.fence = b.fence AND s.state IN ('PREPARED', 'SERVING')
+    </select>
+    <select id="selectSnapshot" resultMap="SnapshotRow" useCache="false">
+        SELECT <include refid="AuditColumns"/>, binding_id, revision, fence, digest, material, state
+        FROM ddc_tenant_ingress_snapshot
+        WHERE tenant_id = #{tenantId} AND binding_id = #{bindingId} AND revision = #{revision} AND deleted_at IS NULL
+    </select>
+    <insert id="insertPreparedSnapshot">
+        INSERT INTO ddc_tenant_ingress_snapshot (
+            <include refid="AuditColumns"/>, binding_id, revision, fence, digest, material, state
+        ) VALUES (
+            <include refid="InsertAuditValues"/>, #{row.bindingId}, #{row.revision}, #{row.fence}, #{row.digest},
+            #{row.material}, 'PREPARED'
+        )
+    </insert>
+
+    <sql id="TaskFence">
+        tenant_id = #{context.tenantId} AND id = #{task.id} AND config_id = #{task.configItemId}
+        AND change_id = #{task.changeId} AND target_version = #{task.targetVersion} AND attempt_count = #{task.attemptCount}
+        AND version = #{task.version} AND status = #{task.status} AND deleted_at IS NULL
+        AND jsonb_extract_path_text(platform_evidence, 'kind') = 'TENANT_INGRESS'
+    </sql>
+    <update id="updateTask">
+        UPDATE ddc_publish_task
+        SET platform_evidence = CAST(#{evidence,jdbcType=OTHER,typeHandler=top.egon.cola.component.tianshu.admin.dao.typehandler.DdcJsonbTypeHandler} AS jsonb),
+            status = #{state}, failure_stage = #{failureStage,jdbcType=VARCHAR}, error_message = NULL,
+            dispatched_at = COALESCE(dispatched_at, #{changedAt}),
+            completed_at = CASE WHEN #{state} IN ('FAILED', 'SUPERSEDED') THEN #{changedAt} ELSE NULL END,
+            updated_at = #{changedAt}, <include refid="AdvanceAudit"/>
+        WHERE <include refid="TaskFence"/>
+          AND ((status = 'PUBLISHING' AND #{state} IN ('PUBLISHING', 'FAILED', 'SUPERSEDED'))
+            OR (status = 'FAILED' AND #{state} IN ('FAILED', 'SUPERSEDED')))
+    </update>
+    <update id="retryTask">
+        UPDATE ddc_publish_task
+        SET platform_evidence = CAST('{"schemaVersion":1,"kind":"TENANT_INGRESS","targets":[],"phase":"PROVISIONING"}' AS jsonb),
+            status = 'PUBLISHING', attempt_count = attempt_count + 1, failure_stage = NULL, error_message = NULL,
+            dispatched_at = NULL, completed_at = NULL, updated_at = #{changedAt}, <include refid="AdvanceAudit"/>
+        WHERE <include refid="TaskFence"/> AND status = 'FAILED'
+    </update>
+</mapper>

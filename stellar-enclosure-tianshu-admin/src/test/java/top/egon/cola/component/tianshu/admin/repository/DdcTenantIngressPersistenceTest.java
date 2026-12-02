@@ -158,8 +158,10 @@ class DdcTenantIngressPersistenceTest {
         try (var input = resource.getInputStream()) {
             complete = MAPPER.readValue(input, EgonColaDdlManifestBO.class);
         }
-        var manifest = new EgonColaDdlManifestBO("tianshu", List.of(complete.scripts().getLast()),
-                DdcTenantIngressPersistenceGuard.SCHEMA_VERSION);
+        var phase2 = complete.scripts().stream()
+                .filter(script -> DdcTenantIngressPersistenceGuard.SCHEMA_VERSION.equals(script.version()))
+                .findFirst().orElseThrow();
+        var manifest = new EgonColaDdlManifestBO("tianshu", List.of(phase2), phase2.version());
         try (var validators = Validation.buildDefaultValidatorFactory()) {
             var ddl = new EgonColaPostgreDdlRunner(new ValidationUtils(validators.getValidator()),
                     new PathMatchingResourcePatternResolver(), Clock.systemUTC(), Duration.ofSeconds(3), Duration.ofSeconds(20));
@@ -186,7 +188,7 @@ class DdcTenantIngressPersistenceTest {
                 """, id, tenant, binding, material.revision(), material.fence(), material.digest(), material.material());
     }
 
-    private static ApplicationContextRunner runner(String url) {
+    static ApplicationContextRunner runner(String url) {
         return new ApplicationContextRunner().withInitializer(context -> {
             try {
                 new YamlPropertySourceLoader().load("tianshu-persistence", new ClassPathResource("egon-tianshu-persistence.yml"))
