@@ -6,7 +6,7 @@
 | Template Version | 6 |
 | Status | Review |
 | Created | 2026-12-02 11:25 America/Puerto_Rico |
-| Updated | 2026-12-02 11:56 America/Puerto_Rico |
+| Updated | 2026-12-02 12:02 America/Puerto_Rico |
 | Owner | 天枢 Phase 4A 回执与持久化 |
 | Repository | tianshu-service |
 | Scope | 天枢当前发布权威、受控报告、阶段 CAS 与单向退役 |
@@ -63,6 +63,7 @@
 | --- | --- | --- | --- | --- |
 | authority与相同PRIMARY终结 | PLAN-REQ-001, PLAN-REQ-002, PLAN-REQ-003 | 旧源码无终结CAS及真实报告入口；先执行尾版本的RED | Phase3 owners和校验已提交。 | Step 1 |
 | 受管退役与旧known兼容 | PLAN-REQ-004, PLAN-REQ-005 | 现schema拒绝退休且仍按全部快照计数 | 原守卫、Egon DDL和租约三态。 | Step 1 |
+| 未观测旧 Route 的排空 | PLAN-REQ-002, PLAN-REQ-004 | 已归属旧 Route 可能没有 Gateway 条件 | Step 1的完整资源清单、隔离PRIMARY和发布门禁。 | Step 2 |
 
 ### 4.7 Java, Spring, and Egon-COLA Implementation Standards
 
@@ -729,6 +730,75 @@ Time contract: Required
 - Commit paths: `stellar-enclosure-tianshu-admin/src/test/java/top/egon/cola/component/tianshu/admin/migration/DdcTianshuDdlContractTest.java`, `stellar-enclosure-tianshu-admin/src/test/java/top/egon/cola/component/tianshu/admin/persistence/DdcTenantIngressWorkflowPersistenceIT.java`, `stellar-enclosure-tianshu-admin/src/test/java/top/egon/cola/component/tianshu/admin/repository/DdcTenantIngressManagementPersistenceTest.java`, `stellar-enclosure-tianshu-admin/src/test/java/top/egon/cola/component/tianshu/admin/repository/DdcTenantIngressPersistenceTest.java`, `stellar-enclosure-tianshu-admin/src/test/java/top/egon/cola/component/tianshu/admin/migration/DdcI18nTopologyUpgradeTest.java`, `stellar-enclosure-tianshu-admin/src/test/java/top/egon/cola/component/tianshu/admin/security/config/DdcTenantIngressHttpTest.java`, `stellar-enclosure-tianshu-admin/src/test/java/top/egon/cola/component/tianshu/admin/service/ingress/DdcTenantIngressRoutePublicationTest.java`, `stellar-enclosure-tianshu-admin/src/main/resources/db/egon-mp/V20261202_003__tianshu_tenant_ingress_route_publication.sql`, `stellar-enclosure-tianshu-admin/src/main/resources/db/egon-mp/repository-manifest.json`, `stellar-enclosure-tianshu-admin/src/main/java/top/egon/cola/component/tianshu/admin/config/DdcDatabaseReadyValidator.java`, `stellar-enclosure-tianshu-admin/src/main/java/top/egon/cola/component/tianshu/admin/migration/DdcPersistenceMigrationCli.java`, `stellar-enclosure-tianshu-admin/src/main/java/top/egon/cola/component/tianshu/admin/model/po/DdcTenantIngressSnapshotPO.java`, `stellar-enclosure-tianshu-admin/src/main/java/top/egon/cola/component/tianshu/admin/model/bo/DdcTenantIngressLeaseRowBO.java`, `stellar-enclosure-tianshu-admin/src/main/resources/mybatis/mapper/tianshu/DdcTenantIngressSnapshotMapper.xml`, `stellar-enclosure-tianshu-admin/src/main/java/top/egon/cola/component/tianshu/admin/repository/DdcTenantIngressSnapshotRepository.java`, `stellar-enclosure-tianshu-admin/src/main/java/top/egon/cola/component/tianshu/admin/repository/impl/DdcTenantIngressSnapshotRepositoryImpl.java`, `stellar-enclosure-tianshu-admin/src/main/java/top/egon/cola/component/tianshu/admin/service/config/DdcTenantIngressLeaseService.java`, `stellar-enclosure-tianshu-admin/src/test/java/top/egon/cola/component/tianshu/admin/service/config/DdcTenantIngressLeaseServiceTest.java`, `stellar-enclosure-tianshu-admin/src/main/java/top/egon/cola/component/tianshu/admin/dao/DdcTenantIngressManagementMapper.java`, `stellar-enclosure-tianshu-admin/src/main/resources/mybatis/mapper/tianshu/DdcTenantIngressManagementMapper.xml`, `stellar-enclosure-tianshu-admin/src/main/java/top/egon/cola/component/tianshu/admin/repository/DdcTenantIngressManagementRepository.java`, `stellar-enclosure-tianshu-admin/src/main/java/top/egon/cola/component/tianshu/admin/repository/impl/DdcTenantIngressManagementRepositoryImpl.java`, `stellar-enclosure-tianshu-admin/src/main/java/top/egon/cola/component/tianshu/admin/model/dto/DdcTenantIngressRoutePublicationDTO.java`, `stellar-enclosure-tianshu-admin/src/main/java/top/egon/cola/component/tianshu/admin/config/DdcTenantIngressProperties.java`, `stellar-enclosure-tianshu-admin/src/main/java/top/egon/cola/component/tianshu/admin/config/DdcTenantIngressRoutePublicationConfiguration.java`, `stellar-enclosure-tianshu-admin/src/main/java/top/egon/cola/component/tianshu/admin/security/config/DdcTenantIngressSecurityConfiguration.java`, `stellar-enclosure-tianshu-admin/src/main/java/top/egon/cola/component/tianshu/admin/service/ingress/DdcTenantIngressGateEvidenceValidator.java`, `stellar-enclosure-tianshu-admin/src/main/java/top/egon/cola/component/tianshu/admin/service/ingress/DdcTenantIngressRoutePublicationService.java`, `stellar-enclosure-tianshu-admin/src/main/java/top/egon/cola/component/tianshu/admin/controller/config/DdcTenantIngressRoutePublicationController.java`, `stellar-enclosure-tianshu-admin/src/main/java/top/egon/cola/component/tianshu/admin/service/ingress/DdcTenantIngressProvisioningService.java`, `stellar-enclosure-tianshu-admin/src/main/java/top/egon/cola/component/tianshu/admin/service/ingress/DdcTenantIngressPublicationService.java`, `stellar-enclosure-tianshu-admin/src/main/java/top/egon/cola/component/tianshu/admin/service/ingress/DdcTenantIngressTaskProjection.java`, `stellar-enclosure-tianshu-admin/src/main/java/top/egon/cola/component/tianshu/admin/model/po/DdcTenantIngressDesiredPO.java`, `stellar-enclosure-tianshu-admin/src/main/java/top/egon/cola/component/tianshu/admin/controller/config/DdcTenantIngressConfigController.java`, `docs/egon/plan/2026-12-02-11-25-tenant-ingress-phase4a-authority.md`.
 - Commit: `feat(tianshu): verify tenant ingress publication and retire drained snapshots`。
 
+### Step 2 — 未观测旧 Route 的排空证据
+
+- Requirements: PLAN-REQ-002, PLAN-REQ-004
+- Dependencies: Step 1 和玉衡报告中的真实 Route 资源身份。
+- Baseline state: 精确提交 `7bc5889537e79f9c3d4bacd7a4aeb77667c44539`，已执行85项验证。玉衡读取已归属但未收到条件的 Route 时会得到 null observedGeneration。
+- Observable outcome: 已撤销绑定可基于尚无状态的旧 Route 开始排空。相同的未观测状态不能作为 FINALIZE 的通过证据。
+- End state: 历史报告和正式发布各按现有证据规则执行，排空、永久围栏、旧引用及事务守卫继续生效。
+- Test-first gate: Required。对基线运行新增真实 PRIMARY 断言，从业务拒绝取得 RED，再执行 DTO 纠正并回查 GREEN。
+- Manual Checks: MC-REUSE-001, MC-VALID-001, MC-JSON-001, MC-SCOPE-001, MC-TEST-001
+- Literal Rules: Rule 2, Rule 6, Rule 11
+- Ordered files:
+
+#### File 1 — `MODIFY stellar-enclosure-tianshu-admin/src/test/java/top/egon/cola/component/tianshu/admin/persistence/DdcTenantIngressWorkflowPersistenceIT.java`
+
+- Purpose: 将真实隔离 PostgreSQL 流程的旧 Route 证据扩为有状态与无状态混合的完整六槽。
+- Symbols: `disabledSnapshotCannotRetireBeforeANewCommittedDrainObservationAndDoesNotConsumeLiveCapacity`。
+- Repository evidence: 已有的真实 PRIMARY 停续租和 18 秒排空夹具。
+- Dependencies and consumers: 现有玉衡实际 Route 清单、天枢历史指令和正式发布门禁。
+- Why now: 阶段联调发现旧 Route 的未观测状态阻断已授权的排空流程。
+- Contract/signature changes: 正式发布的观测条件和固定报告字段继续生效。
+- Input/output and state mapping: 同一实验验证当前发布的 PASSED 证据仍需匹配 observedGeneration。
+- Required change: 先让现有 DTO 拒绝未观测的已归属 Route，取得业务错误 RED。
+- Error and edge behavior: 六槽清单、永久资源归属、旧引用、真实18秒下界和正式通过证据均按原门槛验证。
+- Standards impact: MC-VALID-001 MC-SCOPE-001 MC-TEST-001。
+- Literal rule enforcement: Rule 2 保留原业务校验，Rule 6 保留固定协议字段，Rule 11 沿用现有服务边界。
+- Verification contribution: TEST-005。
+- After this file: 同一实验验证当前发布的 PASSED 证据仍需匹配 observedGeneration。
+
+#### File 2 — `MODIFY stellar-enclosure-tianshu-admin/src/main/java/top/egon/cola/component/tianshu/admin/model/dto/DdcTenantIngressRoutePublicationDTO.java`
+
+- Purpose: 历史工作流按 Kubernetes 资源身份核对是否仍存在先前的 Route。
+- Symbols: `RouteEvidenceDTO.hasCompleteIdentity`。
+- Repository evidence: 玉衡可看到已经 CREATE 的未挂父 Route；正式成功检测在 requireReadyRoutes 比对 generation。
+- Dependencies and consumers: 现有玉衡实际 Route 清单、天枢历史指令和正式发布门禁。
+- Why now: 阶段联调发现旧 Route 的未观测状态阻断已授权的排空流程。
+- Contract/signature changes: 正式发布的观测条件和固定报告字段继续生效。
+- Input/output and state mapping: 历史阶段可推进，正式成功阶段仍拒绝 null 或不匹配的 observedGeneration。
+- Required change: 身份字段要求 UID、R、fence、digest、resourceVersion 和 generation，允许未观测的历史 Route。
+- Error and edge behavior: 六槽清单、永久资源归属、旧引用、真实18秒下界和正式通过证据均按原门槛验证。
+- Standards impact: MC-VALID-001 MC-SCOPE-001 MC-TEST-001。
+- Literal rule enforcement: Rule 2 保留原业务校验，Rule 6 保留固定协议字段，Rule 11 沿用现有服务边界。
+- Verification contribution: TEST-005。
+- After this file: 历史阶段可推进，正式成功阶段仍拒绝 null 或不匹配的 observedGeneration。
+
+#### File 3 — `MODIFY docs/egon/plan/2026-12-02-11-25-tenant-ingress-phase4a-authority.md`
+
+- Purpose: 记录当前最小纠正和保留的条件。
+- Symbols: `Step 2`。
+- Repository evidence: 本计划已经授权隔离停续租与退役。
+- Dependencies and consumers: 现有玉衡实际 Route 清单、天枢历史指令和正式发布门禁。
+- Why now: 阶段联调发现旧 Route 的未观测状态阻断已授权的排空流程。
+- Contract/signature changes: 正式发布的观测条件和固定报告字段继续生效。
+- Input/output and state mapping: 后续资料能用单独提交区分初始候选和纠正候选。
+- Required change: 保留原Step，增加纠正的输入、证据与提交范围。
+- Error and edge behavior: 六槽清单、永久资源归属、旧引用、真实18秒下界和正式通过证据均按原门槛验证。
+- Standards impact: MC-VALID-001 MC-SCOPE-001 MC-TEST-001。
+- Literal rule enforcement: Rule 2 保留原业务校验，Rule 6 保留固定协议字段，Rule 11 沿用现有服务边界。
+- Verification contribution: TEST-005。
+- After this file: 后续资料能用单独提交区分初始候选和纠正候选。
+
+- Validation working directory: 一次性天枢候选归档和仅监听loopback的PostgreSQL 18.3。
+- Verification command: `mvn -B -o -Dmaven.repo.local=/private/tmp/stellar-tenant-phase4a/maven-phase4a -Daether.enhancedLocalRepository.trackingFilename=.codex-ingress-offline -pl stellar-enclosure-tianshu-admin -am -Dtest=DdcTenantIngressWorkflowPersistenceIT#disabledSnapshotCannotRetireBeforeANewCommittedDrainObservationAndDoesNotConsumeLiveCapacity,DdcTenantIngressRoutePublicationTest -Dsurefire.failIfNoSpecifiedTests=false test`，并运行Step 1的迁移与回归集合。
+- Expected result: RED显示历史观察被 `TENANT_INGRESS_ROUTE_EVIDENCE_INVALID` 错误阻断，GREEN在相同证明上成功停续租与观察，在未观测的正式发布证明上拒绝。
+- Failure returns to: 回查租约事务前置和实际报告映射，保留现有运行范围。
+- Completion criteria: PG实测正反路径、旧引用及18秒检查通过，Plan严格校验，局部提交。
+- Rollback: 单独回退Step 2代码并配回首个本地候选。所有迁移与约束沿用Step 1。
+- Commit paths: `stellar-enclosure-tianshu-admin/src/test/java/top/egon/cola/component/tianshu/admin/persistence/DdcTenantIngressWorkflowPersistenceIT.java`, `stellar-enclosure-tianshu-admin/src/main/java/top/egon/cola/component/tianshu/admin/model/dto/DdcTenantIngressRoutePublicationDTO.java`, `docs/egon/plan/2026-12-02-11-25-tenant-ingress-phase4a-authority.md`.
+- Commit: `fix(tianshu): allow unobserved routes in drain history`。
+
 ## 8. Test, Validation, and Quality Gates
 
 | Test | Required proof |
@@ -737,6 +807,7 @@ Time contract: Required
 | TEST-002 | 真实隔离PRIMARY覆盖resolve、全部通过原子成功、双目标事务故障、成功后漂移、失败重试/旧attempt/重复report。 |
 | TEST-003 | 真实隔离PRIMARY覆盖REVOKED可见后观察，再跨真实排空阈值、受管退休、释放容量和known重连。 |
 | TEST-004 | 固定SERVICE HTTP、错误租户/scopes/端口/格式，证据集合缺失及精确Route/ACK/probe门禁。 |
+| TEST-005 | 已归属无状态或混合状态旧 Route 可开始真实排空，同一缺状态对 PASSED FINALIZE 无效。 |
 
 实际验证使用一次性 loopback PostgreSQL 18.3 PRIMARY 和隔离 Starter。八个所选测试类共 85 个通过、0 失败、0 错误、0 跳过。
 
@@ -744,6 +815,7 @@ Time contract: Required
 - TEST-002 真实两租户同时置SERVING，第二个快照约束失败时第一个快照和全部回执回滚，精确重放保留原回执，同ID异内容、缺少目标及旧attempt拒绝，当前R重试复用原身份与持久步骤。
 - TEST-003 先观察已提交REVOKED再以PRIMARY实测18秒。未排空或仍被Route引用的历史拒绝退休，退休后实际保留容量减少，旧known仍获取REVOKED且没有材料。正常兼容升级已停止历史续租时仍如实记录当前版本漂移。
 - TEST-004 通过固定Service令牌与路径的实际入站过滤链，验证读写scope、错误租户、错误端口、脏JSON、无效固定码和ordinal拒绝。GET、HEAD 的digest头以原路径缺失形成RED，候选检验原JavaScript字节、R、digest和HEAD空体。
+- TEST-005 基线 RED 从隔离 PostgreSQL 18.3 PRIMARY 的 `STOP_RENEWAL` 返回 `TENANT_INGRESS_ROUTE_EVIDENCE_INVALID`。同一夹具在候选的无状态和混合状态均可提交，当前正式发布缺少 observedGeneration 时拒绝并保留 PREPARED 与 PUBLISHING。真实 18 秒、仍引用旧R和最终退休路径一起通过，候选全量 85 项通过，0 失败、0 错误、0 跳过。
 - 隔离 Starter SHA-256 为 `bccccdec3e7ec0947e6f520296338bcd68ca036d2b182afd6de5e3beed884f5c`。真实部署、Gateway和生产容量为4B。
 
 ## 9. Migration, Compatibility, Rollout, and Rollback
@@ -755,9 +827,9 @@ Time contract: Required
 | Requirement | Step | Gate |
 | --- | --- | --- |
 | PLAN-REQ-001 | 1 | TEST-002 TEST-004 |
-| PLAN-REQ-002 | 1 | TEST-002 TEST-004 |
+| PLAN-REQ-002 | 1, 2 | TEST-002 TEST-004 TEST-005 |
 | PLAN-REQ-003 | 1 | TEST-002 |
-| PLAN-REQ-004 | 1 | TEST-003 |
+| PLAN-REQ-004 | 1, 2 | TEST-003 TEST-005 |
 | PLAN-REQ-005 | 1 | TEST-001 TEST-002 TEST-003 TEST-004 |
 
 ## 11. Risks, Blockers, and User Decisions

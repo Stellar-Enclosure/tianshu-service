@@ -133,6 +133,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -521,16 +522,24 @@ class DdcTenantIngressWorkflowPersistenceIT {
         withWorkflow(flow -> {
             flow.publish("811", 1, tenant("alpha", true));
             flow.deliver("811", 1, "alpha");
-            assertThat(flow.report(fullReport(flow.routeHead(), ActionEnum.FINALIZE)).state()).isEqualTo("SUCCESS");
+            var initial = fullReport(flow.routeHead(), ActionEnum.FINALIZE);
+            var unobservedCurrent = withRoutes(initial, route -> route.name().equals("alpha-entry")
+                    ? new RouteEvidenceDTO(route.name(), route.present(), route.uid(), route.revision(), route.fence(),
+                            route.digest(), route.resourceVersion(), route.generation(), null) : route);
+            assertThatThrownBy(() -> flow.report(unobservedCurrent)).isInstanceOfSatisfying(DdcTenantIngressException.class,
+                    failure -> assertThat(failure.code()).isEqualTo("TENANT_INGRESS_ROUTE_EVIDENCE_INVALID"));
+            assertThat(flow.snapshotState("alpha", 2)).isEqualTo("PREPARED");
+            assertThat(flow.taskState("811")).isEqualTo("PUBLISHING");
+            assertThat(flow.report(initial).state()).isEqualTo("SUCCESS");
             var old = flow.lease(List.of()).entries().getFirst();
             var known = new TenantIngressSnapshotKnownDTO(old.host(), old.revision(), old.digest(), old.fence());
             flow.publish("812", 2, tenant("alpha", false));
             flow.deliver("812", 1, "alpha");
             assertThat(flow.routeHead().targets().getFirst().prior()).singleElement().satisfies(
                     row -> assertThat(row.state()).isEqualTo("REVOKED"));
-            assertThat(flow.report(historyReport(flow.routeHead(), ActionEnum.STOP_RENEWAL)).state()).isEqualTo("REVOKED");
+            assertThat(flow.report(stopRenewalWithOldRoutes(flow.routeHead(), null)).state()).isEqualTo("REVOKED");
             assertThat(flow.routeHead().targets().getFirst().prior().getFirst().drainObservedAt()).isNull();
-            var observed = flow.report(historyReport(flow.routeHead(), ActionEnum.STOP_RENEWAL));
+            var observed = flow.report(stopRenewalWithOldRoutes(flow.routeHead(), 2L));
             assertThat(observed.state()).isEqualTo("DRAINING");
             var duringDrain = flow.routeHead();
             assertThat(observed.drainNotBefore()).isEqualTo(
@@ -546,15 +555,9 @@ class DdcTenantIngressWorkflowPersistenceIT {
                 flow.db.queryForList("SELECT pg_sleep(?)", (waitMillis + 75) / 1000.0);
             }
             var retire = historyReport(flow.routeHead(), ActionEnum.RETIRE);
-            var proof = retire.targets().getFirst();
-            var referenced = retire.history();
-            var routes = proof.routes().stream().map(route -> route.name().equals(proof.code() + "-entry")
-                    ? new RouteEvidenceDTO(route.name(), true, "old-route-uid", referenced.revision(), referenced.fence(),
-                            referenced.digest(), "9", 1L, 1L) : route).toList();
-            var withOldRoute = new TargetReportDTO(proof.code(), proof.host(), proof.fence(), proof.digest(), proof.outcome(),
-                    proof.reasonCode(), routes, proof.services(), proof.probes());
-            var stillReferenced = new ReportCommand(UUID.randomUUID().toString(), retire.changeId(), retire.revision(), retire.attempt(),
-                    retire.observedAt(), retire.action(), List.of(withOldRoute), referenced);
+            var stillReferenced = withRoutes(retire, route -> route.name().equals("alpha-entry")
+                    ? new RouteEvidenceDTO(route.name(), true, "old-route-uid", retire.history().revision(),
+                            retire.history().fence(), retire.history().digest(), "9", 1L, null) : route);
             assertThatThrownBy(() -> flow.report(stillReferenced)).isInstanceOfSatisfying(DdcTenantIngressException.class,
                     failure -> assertThat(failure.code()).isEqualTo("TENANT_INGRESS_ROUTE_EVIDENCE_INVALID"));
             assertThat(flow.report(retire).state()).isEqualTo("RETIRED");
@@ -624,6 +627,25 @@ class DdcTenantIngressWorkflowPersistenceIT {
         return new ReportCommand(UUID.randomUUID().toString(), current.changeId(), current.revision(), current.attempt(),
                 now, action, List.of(passing(target, current.revision(), now)),
                 new HistoryDTO(target.code(), target.host(), prior.revision(), prior.fence(), prior.digest()));
+    }
+
+    private static ReportCommand stopRenewalWithOldRoutes(ResolveResult current, Long authObservedGeneration) {
+        var report = historyReport(current, ActionEnum.STOP_RENEWAL);
+        var prior = report.history();
+        return withRoutes(report, route -> {
+            boolean auth = route.name().equals(prior.code() + "-auth");
+            if (!auth && !route.name().equals(prior.code() + "-entry")) return route;
+            return new RouteEvidenceDTO(route.name(), true, "old-" + route.name(), prior.revision(), prior.fence(),
+                    prior.digest(), "9", 2L, auth ? authObservedGeneration : null);
+        });
+    }
+
+    private static ReportCommand withRoutes(ReportCommand report, UnaryOperator<RouteEvidenceDTO> routeChange) {
+        var current = report.targets().getFirst();
+        var proof = new TargetReportDTO(current.code(), current.host(), current.fence(), current.digest(), current.outcome(),
+                current.reasonCode(), current.routes().stream().map(routeChange).toList(), current.services(), current.probes());
+        return new ReportCommand(report.reportId(), report.changeId(), report.revision(), report.attempt(), report.observedAt(),
+                report.action(), List.of(proof), report.history());
     }
 
     private void withWorkflow(Consumer<WorkflowFixture> assertion) throws Exception {

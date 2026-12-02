@@ -174,7 +174,7 @@ public final class DdcTenantIngressRoutePublicationDTO {
                                    @Positive Long observedGeneration) {
         @JsonIgnore public boolean hasCompleteIdentity() {
             return uid != null && !uid.isBlank() && revision != null && fence != null && digest != null
-                    && resourceVersion != null && !resourceVersion.isBlank() && generation != null && observedGeneration != null;
+                    && resourceVersion != null && !resourceVersion.isBlank() && generation != null;
         }
         @JsonIgnore public boolean hasNoIdentity() {
             return uid == null && revision == null && fence == null && digest == null && resourceVersion == null
