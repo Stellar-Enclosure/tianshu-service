@@ -36,9 +36,6 @@ import top.egon.cola.component.tianshu.admin.model.bo.DdcTenantIngressDocumentBO
 import top.egon.cola.component.tianshu.admin.model.bo.DdcTenantIngressIntentBO;
 import top.egon.cola.component.tianshu.admin.model.dto.DdcConfigPreviewQuery;
 import top.egon.cola.component.tianshu.admin.model.dto.DdcPublishRequest;
-import top.egon.cola.component.tianshu.admin.model.enums.ChangeType;
-import top.egon.cola.component.tianshu.admin.model.enums.PublishMode;
-import top.egon.cola.component.tianshu.admin.model.enums.PublishStatus;
 import top.egon.cola.component.tianshu.admin.model.event.DdcTenantIngressChangedEvent;
 import top.egon.cola.component.tianshu.admin.model.vo.DdcConfigPreviewVO;
 import top.egon.cola.component.tianshu.admin.model.vo.DdcConfigPreviewVO.ConfigChangeEnum;
@@ -96,9 +93,9 @@ public class DdcTenantIngressPublicationService {
     private static final String DRAFT_KIND = "TENANT_INGRESS_DRAFT";
     private static final String DESIRED_KIND = "TENANT_INGRESS_DESIRED";
     private static final String TASK_KIND = "TENANT_INGRESS";
-    private static final String PUBLISHING = PublishStatus.PUBLISHING.name();
-    private static final String FAILED = PublishStatus.FAILED.name();
-    private static final String SUPERSEDED = PublishStatus.SUPERSEDED.name();
+    private static final String PUBLISHING = "PUBLISHING";
+    private static final String FAILED = "FAILED";
+    private static final String SUPERSEDED = "SUPERSEDED";
     private static final String OWNERSHIP_CONFLICT = DdcTenantIngressManagementRepository.OWNERSHIP_CONFLICT;
     private static final String STALE_WRITE = DdcTenantIngressManagementRepository.STALE_WRITE;
     private static final Method PUBLISH_METHOD = sourceMethod("publish", DdcPublishRequest.class, String.class);
@@ -261,7 +258,7 @@ public class DdcTenantIngressPublicationService {
                 .configId(config.getPublicId()).bizCode(BIZ_CODE).appCode(APP_CODE).env(ENV).namespace(NAMESPACE_CODE)
                 .resourceName(RESOURCE_NAME).configRevision(command.revision()).oldContent(previousBody)
                 .newContent(command.body()).manifestJson(versionManifest(command.envelope())).format(FORMAT)
-                .changeType(ChangeType.UPDATE.name()).changeReason("publish tenant ingress").operator(owner.actor())
+                .changeType("UPDATE").changeReason("publish tenant ingress").operator(owner.actor())
                 .createdAt(now).build());
         String material = new String(codec.canonicalBytes(command.envelope()), StandardCharsets.UTF_8);
         management.acceptDesired(new AcceptDesiredCommand(config.getId(), command.revision(), command.changeId(),
@@ -269,7 +266,7 @@ public class DdcTenantIngressPublicationService {
         var taskInput = DdcPublishTaskBO.builder().tenantId(owner.tenantId()).changeId(command.changeId())
                 .configItemId(config.getId()).configId(config.getPublicId()).bizCode(BIZ_CODE).appCode(APP_CODE).env(ENV)
                 .namespace(NAMESPACE_CODE).resourceName(RESOURCE_NAME).targetVersion(command.revision())
-                .publishMode(PublishMode.ASYNC.name()).platformEvidence(evidence("PROVISIONING"))
+                .publishMode("ASYNC").platformEvidence(evidence("PROVISIONING"))
                 .resourceChecksum(command.checksum()).attemptCount(1).status(PUBLISHING)
                 .targetCount(command.document().tenants().size()).ackCount(0).failedCount(0).ignoredCount(0)
                 .timeoutCount(0).timeoutMs(command.timeout()).operator(owner.actor()).createdAt(now).updatedAt(now).build();

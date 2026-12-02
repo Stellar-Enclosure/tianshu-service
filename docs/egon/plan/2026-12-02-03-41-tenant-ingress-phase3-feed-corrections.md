@@ -106,7 +106,7 @@ RED 对真实 Spring 安全链和 PRIMARY fixture 断言备用租户与满容量
 | Rule 3 | §4.2 | 持续使用配置 record 和既有持久化表示。 | §7 精确文件顺序 | 持续使用配置 record 和既有持久化表示。 | MC-MODEL-001 | Step 1 | PASS |
 | Rule 4 | §4.2 | 复用已命名的 guard、registry、属性和事务 Bean。 | §7 精确文件顺序 | 复用已命名的 guard、registry、属性和事务 Bean。 | MC-BEAN-001 | Step 1 | PASS |
 | Rule 5 | §4.2 | 复用 Long、Spring Binder 和既有 Egon 组件。 | §7 精确文件顺序 | 复用 Long、Spring Binder 和既有 Egon 组件。 | MC-UTIL-001 | Step 1 | PASS |
-| Rule 6 | §4.2 | 使用原 Jackson 与材料 codec，业务 JSON 不另设映射。 | §7 精确文件顺序 | 使用原 Jackson 与材料 codec，业务 JSON 不另设映射。 | MC-JSON-001 | Step 1 | PASS |
+| Rule 6 | §4.2 | 沿用 Jackson 与材料 codec，发布存储和传输使用显式固定码。 | §7 精确文件顺序和 Rule 6 补充执行记录 | 固定码保持与现有发布数据字节相同。 | MC-JSON-001 | Step 1 和 Rule 6 补充 | PASS |
 | Rule 7 | §4.2 | 使用原控制租户键和默认值，两个 record 一致。 | §7 精确文件顺序 | 使用原控制租户键和默认值，两个 record 一致。 | MC-CONFIG-001 | Step 1 | PASS |
 | Rule 9 | §4.2 | 保持 config head 锁、既有 Outbox 和精确进程内重放。 | §7 精确文件顺序 | 保持 config head 锁、既有 Outbox 和精确进程内重放。 | MC-PATTERN-001 | Step 1 | PASS |
 | Rule 10 | §4.2 | 继续既有 UTC clock 和租约时间语义。 | §7 精确文件顺序 | 继续既有 UTC clock 和租约时间语义。 | MC-TIME-001 | Step 1 | PASS |
@@ -447,7 +447,7 @@ RED 使用 6a6eaa4 与精确测试改动。GREEN 使用隔离候选，保留共�
 | MC-LOG-001 | Applicable | PASS | 保留 feed 和发布现有错误与审计路径。 | 新增判断无机密或用户材料输出。 | §8 实际执行及提交前复核。 |
 | MC-BEAN-001 | Applicable | PASS | 既有命名拓扑 guard、现有属性 Bean 和限定的 Registry。 | 真实 Spring 安全测试和隔离启动验证注入。 | §8 实际执行及提交前复核。 |
 | MC-UTIL-001 | Applicable | PASS | Long、Spring Boot Binder、现有 JDBC 和事务 API。 | 无需自写类型绑定或引入依赖。 | §8 实际执行及提交前复核。 |
-| MC-JSON-001 | Not applicable | N/A | 控制 owner 为部署属性，容量为数值，JSON 继续用原 codec。 | 未新增 JSON 映射或协议载体。 | §8 实际执行及提交前复核。 |
+| MC-JSON-001 | Applicable | PASS | 发布保留原 Jackson codec 和业务材料，以显式固定码写任务与变更历史。 | 保持已有状态、发布方式和变更类型的持久值。 | §8 和 Rule 6 补充的验证门槛。 |
 | MC-TIME-001 | Not applicable | N/A | 两项修正仅涉及租户标识和修订数量。 | 不改变 Clock、时间字段和租约预算。 | §8 实际执行及提交前复核。 |
 | MC-CONFIG-001 | Applicable | PASS | 两个 record 使用相同前缀、键和默认值。 | 替换 owner 的 HTTP 和主库用例覆盖绑定与读隔离。 | §8 实际执行及提交前复核。 |
 | MC-PATTERN-001 | Applicable | PASS | 原 config head 串行化、仓库 guard 和事务 Outbox。 | 移动容量判断与复用事务，无单独状态机。 | §8 实际执行及提交前复核。 |
@@ -474,3 +474,11 @@ PASS — Ready for user review
 - 管理仓库用例的 PostgreSQL 实际状态为保留 1000 条、活动 0 条。对这一 fixture 的物理计数查询运行 `EXPLAIN (ANALYZE, BUFFERS)`，现有两个索引支持关联与计数。此测量只描述本地 fixture，未测部署数据、锁等待或复制延迟。
 - GREEN 在 42234f4 加入十二条源代码与测试路径后干净构建。33 项通过，零失败、零错误、零跳过。真实库用例包括备用 owner、满额封装、8 项 T08 工作流及启用态 Publisher。相同 revision 重放与满额停用成功，已撤销的保留修订阻止重新启用，持久行和远端资源调用无副作用。
 - §12.5 的 17 项 Manual Check 与 §4.8 的 10 项 Literal Rule 均对最终候选复核。精确比对隔离候选的 12 条源码/测试路径，确认提交内容与已验证字节一致。严格 Plan 校验与 Git 空白校验通过。
+
+## Rule 6 补充执行记录
+
+父代理在 76fb39a 的最终源码审计中确认，新增入口发布服务的存储状态、发布方式和变更类型仍依赖旧枚举的 Java 名称。仅修改 `stellar-enclosure-tianshu-admin/src/main/java/top/egon/cola/component/tianshu/admin/service/ingress/DdcTenantIngressPublicationService.java` 和本计划。将新入口边界改为显式稳定值 `PUBLISHING`、`FAILED`、`SUPERSEDED`、`UPDATE`、`ASYNC`，与基线存储值逐项相等。普通配置端及旧枚举由已有实现维护。
+
+使用同一隔离 PostgreSQL 检查原请求接受和重放、实际持久化的新 revision，以及已失败任务转下一 attempt。Maven 运行 `DdcTenantIngressPublicationServiceTest` 和 `DdcTenantIngressWorkflowPersistenceIT` 的满额重放与失败重试用例。此项改变固定码的来源，原有持久状态与传输值保持逐字节一致。严格 Plan 复核后独立提交 `fix(tianshu): pin tenant ingress publication codes`。
+
+补充候选在本地 PostgreSQL 18.3 通过 15 项聚焦测试，零失败、零错误、零跳过。其中 13 项为发布服务回归，2 项为实际工作流。逐项比较旧枚举名称与固定值，确认只有这五处替换和三个未使用导入移除。
