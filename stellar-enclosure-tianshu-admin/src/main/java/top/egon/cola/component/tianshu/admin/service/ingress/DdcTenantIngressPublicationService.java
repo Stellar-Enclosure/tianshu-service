@@ -131,7 +131,7 @@ public class DdcTenantIngressPublicationService {
     }
 
     public JsonNode freezeDraft(DdcConfigItemBO item, String content) {
-        return envelope(DRAFT_KIND, validateDraft(item, content));
+        return versionManifest(envelope(DRAFT_KIND, validateDraft(item, content)));
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -260,7 +260,7 @@ public class DdcTenantIngressPublicationService {
         versions.insert(DdcConfigVersionBO.builder().tenantId(owner.tenantId()).configItemId(config.getId())
                 .configId(config.getPublicId()).bizCode(BIZ_CODE).appCode(APP_CODE).env(ENV).namespace(NAMESPACE_CODE)
                 .resourceName(RESOURCE_NAME).configRevision(command.revision()).oldContent(previousBody)
-                .newContent(command.body()).manifestJson(command.envelope()).format(FORMAT)
+                .newContent(command.body()).manifestJson(versionManifest(command.envelope())).format(FORMAT)
                 .changeType(ChangeType.UPDATE.name()).changeReason("publish tenant ingress").operator(owner.actor())
                 .createdAt(now).build());
         String material = new String(codec.canonicalBytes(command.envelope()), StandardCharsets.UTF_8);
@@ -491,6 +491,11 @@ public class DdcTenantIngressPublicationService {
         var envelope = JsonNodeFactory.instance.objectNode().put("schemaVersion", 1).put("kind", kind);
         envelope.set("document", DdcConfigCanonicalJson.parse(document.canonicalJson().getBytes(StandardCharsets.UTF_8)));
         return envelope;
+    }
+
+    private static ObjectNode versionManifest(ObjectNode envelope) {
+        // Existing configuration history requires a decimal string in manifest_json.
+        return envelope.deepCopy().put("schemaVersion", "1");
     }
 
     private static ObjectNode evidence(String phase) {

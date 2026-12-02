@@ -128,6 +128,7 @@ class DdcTenantIngressPublicationServiceTest {
         var desired = f.committedDesired;
         JsonNode envelope = DdcConfigCanonicalJson.parse(desired.material().getBytes(StandardCharsets.UTF_8));
         assertThat(envelope.size()).isEqualTo(3);
+        assertThat(envelope.path("schemaVersion").isInt()).isTrue();
         assertThat(envelope.path("kind").textValue()).isEqualTo("TENANT_INGRESS_DESIRED");
         assertThat(desired.digest()).isEqualTo(CODEC.digest(envelope)).isNotEqualTo(document.digest());
         var schema = new DdcTenantIngressSchemaConfiguration().ddcTenantIngressDraft07Schema(MAPPER);
@@ -149,7 +150,10 @@ class DdcTenantIngressPublicationServiceTest {
         verify(f.versions).insert(version.capture());
         assertThat(version.getValue().getCreatedAt()).isEqualTo(UTC_NOW);
         assertThat(version.getValue().getNamespace()).isEqualTo(NAMESPACE_CODE);
-        assertThat(version.getValue().getManifestJson()).isEqualTo(envelope);
+        var versionManifest = version.getValue().getManifestJson();
+        assertThat(versionManifest.path("schemaVersion").textValue()).isEqualTo("1");
+        assertThat(versionManifest.path("kind")).isEqualTo(envelope.path("kind"));
+        assertThat(versionManifest.path("document")).isEqualTo(envelope.path("document"));
         verify(f.management).advanceIntentFence(argThat(intent -> "beta".equals(intent.code())), eq(true));
 
         assertThat(f.messages).extracting(OutboxMessage::destination).containsExactly("test/alpha", "test/beta");
@@ -220,7 +224,9 @@ class DdcTenantIngressPublicationServiceTest {
         assertThat(preview.changes()).extracting(DdcConfigPreviewVO.ConfigChangeVO::key).containsExactly("alpha");
         assertThat(preview.targets()).isEmpty();
         assertThat(preview.secretReferences()).isEmpty();
-        assertThat(f.service.freezeDraft(null, BODY).path("kind").textValue()).isEqualTo("TENANT_INGRESS_DRAFT");
+        var draft = f.service.freezeDraft(null, BODY);
+        assertThat(draft.path("schemaVersion").textValue()).isEqualTo("1");
+        assertThat(draft.path("kind").textValue()).isEqualTo("TENANT_INGRESS_DRAFT");
         verifyNoInteractions(f.ownerClient, f.outbox, f.versions);
     }
 
