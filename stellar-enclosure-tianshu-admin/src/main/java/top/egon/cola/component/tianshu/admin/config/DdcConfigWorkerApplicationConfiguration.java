@@ -173,7 +173,7 @@ public final class DdcConfigWorkerApplicationConfiguration {
     @Import({PersistenceApplication.class, DdcWorkerPrometheusConfiguration.class,
             DdcConfigItemRepositoryImpl.class, DdcConfigVersionRepositoryImpl.class,
             DdcPublishTaskRepositoryImpl.class, DdcConfigDispatchDeliveryHandler.class,
-            DdcOperationLogOutboxAdapter.ProducerConfiguration.class})
+            DdcOperationLogOutboxAdapter.ProducerConfiguration.class, DdcTenantIngressWorkerConfiguration.class})
     @ImportAutoConfiguration(EgonOperationLogAutoConfiguration.class)
     public static class PublisherApplication {
         @Bean("operationLogContextProvider")

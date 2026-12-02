@@ -17,8 +17,10 @@ import top.egon.cola.component.outbox.retry.OutboxRetryPolicy;
 import top.egon.cola.component.outbox.statemachine.OutboxLifecycleService;
 import top.egon.cola.component.outbox.store.OutboxStore;
 import top.egon.cola.component.tianshu.admin.config.DdcOutboxConfiguration.DdcConfigRolloutOutboxRouteDTO;
+import top.egon.cola.component.tianshu.admin.model.event.DdcTenantIngressChangedEvent;
 
 import java.time.Clock;
+import java.util.Set;
 
 /** Producers validate against the complete registry. Only the independent Publisher may claim configuration wakeups. */
 @Slf4j
@@ -49,7 +51,8 @@ public class DdcAdminOutboxDispatchConfiguration {
     }
 
     static DeliveryHandlerRegistry adminDeliveryRegistry(DeliveryHandlerRegistry registered, String nativeConfigChannel) {
+        var publisherChannels = Set.of(nativeConfigChannel, DdcTenantIngressChangedEvent.CHANNEL);
         return new DeliveryHandlerRegistry(registered.channels().stream()
-                .filter(channel -> !nativeConfigChannel.equals(channel)).map(registered::required).toList());
+                .filter(channel -> !publisherChannels.contains(channel)).map(registered::required).toList());
     }
 }

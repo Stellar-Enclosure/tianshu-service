@@ -35,15 +35,24 @@ class DdcAdminOutboxDispatchConfigurationTest {
     private final TransactionalOutboxProperties flags = new TransactionalOutboxProperties();
     private final DeliveryHandler business = handler("tianshu.ai-publication");
     private final DeliveryHandler publisher = handler(route.channel());
-    private final DeliveryHandlerRegistry registered = new DeliveryHandlerRegistry(List.of(business, publisher, handler("tianshu.operation-log")));
+    private final DeliveryHandler tenantIngress = handler("tianshu.tenant-ingress.v1");
+    private final DeliveryHandlerRegistry registered = new DeliveryHandlerRegistry(
+            List.of(business, publisher, tenantIngress, handler("tianshu.operation-log")));
 
     @Test
-    void producerCanValidateNativeWakeupWhileAdminPollsOnlyBusinessChannels() {
+    void producerCanValidatePublisherWakeupsWhileAdminPollsOnlyBusinessChannels() {
         assertThat(registered.required(route.channel())).isSameAs(publisher);
+        assertThat(registered.required("tianshu.tenant-ingress.v1")).isSameAs(tenantIngress);
         when(store.claimDue(any(), anyInt(), any(), any())).thenReturn(List.of());
-        dispatcher().submitDue();
-        verify(store).claimDue(eq(Set.of("tianshu.ai-publication", "tianshu.operation-log")), anyInt(), any(), any());
-        assertThat(registered.channels()).containsExactlyInAnyOrder("tianshu.ai-publication", "tianshu.operation-log", route.channel());
+        when(store.claimByMessageIds(any(), any(), anyInt(), any(), any())).thenReturn(List.of());
+        var dispatcher = dispatcher();
+        var businessChannels = Set.of("tianshu.ai-publication", "tianshu.operation-log");
+        dispatcher.submitDue();
+        dispatcher.submitMessageIds(List.of("fixture-committed-message"));
+        verify(store).claimDue(eq(businessChannels), anyInt(), any(), any());
+        verify(store).claimByMessageIds(eq(List.of("fixture-committed-message")), eq(businessChannels), anyInt(), any(), any());
+        assertThat(registered.channels()).containsExactlyInAnyOrder("tianshu.ai-publication", "tianshu.operation-log",
+                route.channel(), "tianshu.tenant-ingress.v1");
     }
 
     @Test
