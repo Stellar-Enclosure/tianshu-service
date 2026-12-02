@@ -164,12 +164,11 @@
         WHERE tenant_id = #{context.tenantId} AND id = #{id} AND fence = #{fence} AND version = #{version}
           AND deleted_at IS NULL
     </update>
-    <select id="countActiveSnapshots" resultType="int" useCache="false">
+    <select id="countRetainedSnapshots" resultType="long" useCache="false">
         SELECT count(*) FROM ddc_tenant_ingress_snapshot s
         JOIN ddc_tenant_ingress_binding b ON b.tenant_id = s.tenant_id AND b.id = s.binding_id
         WHERE s.tenant_id = #{tenantId} AND b.tenant_id = #{tenantId}
           AND s.deleted_at IS NULL AND b.deleted_at IS NULL AND b.environment = #{environment}
-          AND b.revoked = false AND s.fence = b.fence AND s.state IN ('PREPARED', 'SERVING')
     </select>
     <select id="selectSnapshot" resultMap="SnapshotRow" useCache="false">
         SELECT <include refid="AuditColumns"/>, binding_id, revision, fence, digest, material, state

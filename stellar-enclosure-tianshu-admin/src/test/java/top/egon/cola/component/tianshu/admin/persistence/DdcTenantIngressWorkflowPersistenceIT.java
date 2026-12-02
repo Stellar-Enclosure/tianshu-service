@@ -279,6 +279,45 @@ class DdcTenantIngressWorkflowPersistenceIT {
     }
 
     @Test
+    void retainedRevocationsReserveFeedCapacityAcrossPublicationAndReplay() throws Exception {
+        withWorkflow(flow -> {
+            var active = tenant("alpha", true);
+            flow.publish("311", 1, active);
+            flow.deliver("311", 1, "alpha");
+            assertThat(flow.snapshotState("alpha", 2)).isEqualTo("PREPARED");
+            assertThat(flow.db.update("""
+                    INSERT INTO public.ddc_tenant_ingress_snapshot_t0
+                        (id,tenant_id,create_user_id,create_time,update_user_id,update_time,version,
+                         binding_id,revision,fence,digest,material,state)
+                    SELECT 2000000 + revision,b.tenant_id,'fixture',now(),'fixture',now(),0,
+                           b.id,revision,b.fence,?,'{}','REVOKED'
+                    FROM public.ddc_tenant_ingress_binding_t0 b CROSS JOIN generate_series(100,1098) AS revision
+                    WHERE b.tenant_id=? AND b.environment=? AND b.host=?
+                    """, CODEC.digest(JSON.createObjectNode()), DATA_TENANT, ENV, "alpha." + SUFFIX)).isEqualTo(999);
+
+            var full = flow.rows();
+            flow.publish("311", 1, active);
+            assertThat(flow.rows()).isEqualTo(full);
+            flow.publish("312", 2, tenant("alpha", false));
+            flow.deliver("312", 1, "alpha");
+            assertThat(flow.publishedRevision()).isEqualTo(3);
+            assertThat(flow.number("SELECT count(*) FROM public.ddc_tenant_ingress_snapshot_t0 WHERE tenant_id=?",
+                    DATA_TENANT)).isEqualTo(1000);
+            assertThat(flow.lease(List.of()).entries()).isEmpty();
+
+            var revoked = flow.rows();
+            var ownerWrites = flow.owner.executed();
+            assertThatThrownBy(() -> flow.publish("313", 3, active))
+                    .isInstanceOfSatisfying(DdcTenantIngressException.class, failure -> {
+                        assertThat(failure.status()).isEqualTo(409);
+                        assertThat(failure.code()).isEqualTo(DdcTenantIngressManagementRepository.SNAPSHOT_CAPACITY);
+                    });
+            assertThat(flow.rows()).isEqualTo(revoked);
+            assertThat(flow.owner.executed()).isEqualTo(ownerWrites);
+        });
+    }
+
+    @Test
     void aForeignPermanentReservationCannotBeClaimedThroughTheWriter() throws Exception {
         withWorkflow(flow -> {
             flow.reserveForForeignOwner("alpha");

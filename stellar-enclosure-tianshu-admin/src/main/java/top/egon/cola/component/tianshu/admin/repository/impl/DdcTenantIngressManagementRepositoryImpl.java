@@ -183,8 +183,8 @@ public class DdcTenantIngressManagementRepositoryImpl
     }
 
     @Override
-    public int activeSnapshotCount(String environment) {
-        return mapper.countActiveSnapshots(tenantId(), environment);
+    public long retainedSnapshotCount(String environment) {
+        return mapper.countRetainedSnapshots(tenantId(), environment);
     }
 
     @Override
@@ -204,7 +204,7 @@ public class DdcTenantIngressManagementRepositoryImpl
                 return;
             }
         }
-        if (activeSnapshotCount(current.environment()) >= MAX_ACTIVE_SNAPSHOTS) {
+        if (retainedSnapshotCount(current.environment()) >= MAX_RETAINED_SNAPSHOTS) {
             throw new IllegalStateException(SNAPSHOT_CAPACITY);
         }
         if (binding == null) {

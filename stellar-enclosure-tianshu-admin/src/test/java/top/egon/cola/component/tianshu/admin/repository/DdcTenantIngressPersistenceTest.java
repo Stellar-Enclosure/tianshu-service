@@ -4,6 +4,8 @@ import com.baomidou.mybatisplus.autoconfigure.MybatisPlusAutoConfiguration;
 import com.baomidou.mybatisplus.autoconfigure.MybatisPlusInnerInterceptorAutoConfiguration;
 import jakarta.validation.Validation;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -35,9 +37,10 @@ import top.egon.cola.component.tianshu.admin.dao.DdcTenantIngressSnapshotMapper;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcTenantIngressLeaseRowBO;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcTenantIngressLeaseRowBO.KnownRevisionBO;
 import top.egon.cola.component.tianshu.admin.repository.impl.DdcTenantIngressSnapshotRepositoryImpl;
+import top.egon.cola.component.tianshu.admin.security.tenancy.DdcTenantAdminProperties;
+import top.egon.cola.component.tianshu.admin.security.tenancy.DdcTenantBindingDTO;
 import top.egon.cola.component.tianshu.admin.security.tenancy.DdcTenantContextDTO;
 import top.egon.cola.component.tianshu.admin.security.tenancy.DdcTenantContextExecutor;
-import top.egon.cola.component.tianshu.admin.security.tenancy.DdcTenantBindingDTO;
 import top.egon.cola.component.tianshu.admin.security.tenancy.DdcTenantRegistry;
 import top.egon.cola.component.tianshu.admin.service.config.DdcTenantIngressLeaseService;
 import top.egon.cola.platform.tianquan.shoubing.starter.ingress.TenantIngressSnapshotStateEnum;
@@ -58,7 +61,6 @@ import java.util.stream.LongStream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 import static top.egon.cola.component.tianshu.admin.config.DdcTenantIngressTestFixture.*;
 
 class DdcTenantIngressPersistenceTest {
@@ -119,8 +121,11 @@ class DdcTenantIngressPersistenceTest {
             assertThat(bounded).isEqualTo(revoked);
 
             String owner = DdcTenantIngressProperties.CONTROL_OWNER;
-            var registry = mock(DdcTenantRegistry.class);
-            when(registry.requireByIdentityTenantId(owner)).thenReturn(new DdcTenantBindingDTO(101L, owner, true));
+            String alternateOwner = "7202";
+            var registry = new DdcTenantRegistry(new DdcTenantAdminProperties(List.of(
+                    new DdcTenantBindingDTO(101L, owner, true),
+                    new DdcTenantBindingDTO(102L, alternateOwner, true))));
+            registry.initialize();
             var authority = new DdcTenantIngressLeaseService(repository, registry, tenants, tx, Clock.fixed(NOW, ZoneOffset.UTC),
                     MAPPER, CODEC, new DdcTenantIngressProperties("test", Map.of()));
             var known = new TenantIngressSnapshotKnownDTO(HOST, "1", material.digest(), "1");
@@ -130,6 +135,22 @@ class DdcTenantIngressPersistenceTest {
             assertOwnRevocation(authority, request);
             insertOtherAppRevisions(db, 2, 1001);
             assertOwnRevocation(authority, request);
+
+            String prefix = "egon.cola.component.tianshu.tenant-ingress";
+            var configured = new Binder(new MapConfigurationPropertySource(Map.of(
+                    prefix + ".environment", "test",
+                    prefix + ".control-owner-identity-tenant-id", alternateOwner)))
+                    .bind(prefix, DdcTenantIngressProperties.class).get();
+            var alternateAuthority = new DdcTenantIngressLeaseService(repository, registry, tenants, tx,
+                    Clock.fixed(NOW, ZoneOffset.UTC), MAPPER, CODEC, configured);
+            var newInstance = new TenantIngressSnapshotLeaseRequestDTO(INSTANCE, List.of());
+            assertThat(alternateAuthority.resolve(newInstance, portal).entries()).singleElement().satisfies(entry -> {
+                assertThat(entry.revision()).isEqualTo("2");
+                assertThat(entry.state()).isEqualTo(TenantIngressSnapshotStateEnum.SERVING);
+            });
+            assertThatThrownBy(() -> alternateAuthority.resolve(request, portal))
+                    .isInstanceOfSatisfying(DdcTenantIngressLeaseService.Rejected.class,
+                            error -> assertThat(error.reason()).isEqualTo(DdcTenantIngressLeaseService.ReasonEnum.SCOPE_DENIED));
         });
     }
 

@@ -3,6 +3,7 @@ package top.egon.cola.component.tianshu.admin.security.config;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.validation.Validation;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
@@ -17,7 +18,7 @@ import org.springframework.web.context.support.AnnotationConfigWebApplicationCon
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 import top.egon.cola.component.common.core.validation.ValidationUtils;
 import top.egon.cola.component.tianshu.admin.config.DdcTenantIngressProperties;
-import top.egon.cola.component.tianshu.admin.config.DdcTenantIngressProperties.CallerBindingDTO;
+import top.egon.cola.component.tianshu.admin.security.ingress.DdcTenantIngressControlProperties;
 import top.egon.cola.component.tianshu.admin.controller.config.DdcTenantIngressConfigController;
 import top.egon.cola.component.tianshu.admin.controller.config.DdcTenantIngressLeaseController;
 import top.egon.cola.component.tianshu.admin.security.management.DdcAdminAuthenticationEntryPoint;
@@ -61,7 +62,9 @@ import static top.egon.cola.component.tianshu.admin.config.DdcTenantIngressTestF
 import static top.egon.cola.component.tianshu.admin.controller.config.DdcTenantIngressLeaseController.PATH;
 
 class DdcTenantIngressHttpTest {
-    private static final URI ISSUER = URI.create("https://id.test.example/tenants/119667689788309504");
+    private static final String PREFIX = "egon.cola.component.tianshu.tenant-ingress.";
+    private static final String ALTERNATE_OWNER = "7202";
+    private static final URI ISSUER = URI.create("https://id.test.example/tenants/" + ALTERNATE_OWNER);
     private static final URI RESOURCE = URI.create("https://tianshu.test.example/api");
     private static final Set<String> SCOPES = Set.of(DdcTenantIngressProperties.SNAPSHOT_SCOPE);
 
@@ -107,24 +110,37 @@ class DdcTenantIngressHttpTest {
         try (var context = new AnnotationConfigWebApplicationContext()) {
             context.setServletContext(new MockServletContext());
             context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("test",
-                    Map.of(DdcTenantIngressProperties.ON, "true")));
+                    Map.of(
+                            DdcTenantIngressProperties.ON, "true",
+                            PREFIX + "environment", "test",
+                            PREFIX + "control-owner-identity-tenant-id", ALTERNATE_OWNER,
+                            PREFIX + "callers.directory-reader.issuer", ISSUER.toString(),
+                            PREFIX + "callers.directory-reader.resource-uri", RESOURCE.toString(),
+                            PREFIX + "callers.directory-reader.app-id", "jianshen-app",
+                            PREFIX + "callers.directory-reader.source-biz-code", "xingyuan",
+                            PREFIX + "callers.directory-reader.source-app-code", "tianquan-jianshen",
+                            PREFIX + "callers.directory-reader.apps[0]", "portal")));
             context.register(FeedConfiguration.class);
             context.refresh();
             MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
             var verifier = context.getBean(ServiceAccessTokenVerifier.class);
             var userVerifier = context.getBean(UserAccessTokenVerifier.class);
             var authority = context.getBean(DdcTenantIngressLeaseService.class);
-            var allowed = valid("directory-reader");
-            when(verifier.verify("allowed")).thenReturn(allowed);
+            assertThat(context.getBean(DdcTenantIngressControlProperties.class).controlOwnerIdentityTenantId())
+                    .isEqualTo(Long.parseLong(ALTERNATE_OWNER));
+            when(verifier.verify("allowed")).thenReturn(valid("directory-reader"));
+            when(verifier.verify("default-owner")).thenReturn(valid("directory-reader",
+                    DdcTenantIngressProperties.CONTROL_OWNER, ISSUER, RESOURCE));
             when(verifier.verify("wrong-client")).thenReturn(valid("other-reader"));
             when(verifier.verify("user-token")).thenReturn(new AccessTokenVerification.Invalid<>("PRINCIPAL_TYPE_MISMATCH"));
-            when(verifier.verify("uppercase-issuer")).thenReturn(valid("directory-reader",
-                    URI.create("https://ID.TEST.EXAMPLE/tenants/119667689788309504"), RESOURCE));
-            when(verifier.verify("uppercase-resource")).thenReturn(valid("directory-reader", ISSUER,
+            when(verifier.verify("uppercase-issuer")).thenReturn(valid("directory-reader", ALTERNATE_OWNER,
+                    URI.create("https://ID.TEST.EXAMPLE/tenants/" + ALTERNATE_OWNER), RESOURCE));
+            when(verifier.verify("uppercase-resource")).thenReturn(valid("directory-reader", ALTERNATE_OWNER, ISSUER,
                     URI.create("https://TIANSHU.TEST.EXAMPLE/api")));
             mvc.perform(post(PATH)).andExpect(status().isUnauthorized());
             mvc.perform(command("user-token", "{}")).andExpect(status().isUnauthorized());
             mvc.perform(command("wrong-client", "{}")).andExpect(status().isForbidden());
+            mvc.perform(command("default-owner", "{}")).andExpect(status().isForbidden());
             mvc.perform(command("uppercase-issuer", "{}")).andExpect(status().isForbidden());
             mvc.perform(command("uppercase-resource", "{}")).andExpect(status().isForbidden());
             mvc.perform(command("allowed", "{}")).andExpect(status().isBadRequest());
@@ -195,11 +211,12 @@ class DdcTenantIngressHttpTest {
     }
 
     private static AccessTokenVerification.Valid<ServiceIdentityPrincipal> valid(String client) {
-        return valid(client, ISSUER, RESOURCE);
+        return valid(client, ALTERNATE_OWNER, ISSUER, RESOURCE);
     }
 
-    private static AccessTokenVerification.Valid<ServiceIdentityPrincipal> valid(String client, URI issuer, URI resource) {
-        var principal = new ServiceIdentityPrincipal(client, DdcTenantIngressProperties.CONTROL_OWNER, client,
+    private static AccessTokenVerification.Valid<ServiceIdentityPrincipal> valid(
+            String client, String owner, URI issuer, URI resource) {
+        var principal = new ServiceIdentityPrincipal(client, owner, client,
                 "fixture-token", resource, 1L, SCOPES, "xingyuan", "tianquan-jianshen", "test", "fixture-credential",
                 NOW, NOW.plusSeconds(60), "jianshen-app", ServiceTokenContext.TENANT);
         return new AccessTokenVerification.Valid<>(principal, SCOPES,
@@ -209,6 +226,7 @@ class DdcTenantIngressHttpTest {
     @Configuration(proxyBeanMethods = false)
     @EnableWebMvc
     @EnableWebSecurity
+    @EnableConfigurationProperties({DdcTenantIngressProperties.class, DdcTenantIngressControlProperties.class})
     @Import({DdcTenantIngressSecurityConfiguration.class, DdcTenantIngressLeaseController.class})
     static class FeedConfiguration {
         @Bean("jacksonObjectMapper") ObjectMapper mapper() { return MAPPER; }
@@ -232,10 +250,6 @@ class DdcTenantIngressHttpTest {
         }
         @Bean ValidationUtils validationUtils(jakarta.validation.ValidatorFactory leaseValidationFactory) {
             return new ValidationUtils(leaseValidationFactory.getValidator());
-        }
-        @Bean DdcTenantIngressProperties leaseProperties() {
-            return new DdcTenantIngressProperties("test", Map.of("directory-reader",
-                    new CallerBindingDTO(ISSUER, RESOURCE, "jianshen-app", "xingyuan", "tianquan-jianshen", Set.of("portal"))));
         }
     }
 }

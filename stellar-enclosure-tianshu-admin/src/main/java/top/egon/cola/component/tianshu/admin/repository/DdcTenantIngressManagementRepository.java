@@ -16,7 +16,7 @@ public interface DdcTenantIngressManagementRepository {
     String OWNERSHIP_CONFLICT = "TENANT_INGRESS_OWNERSHIP_CONFLICT";
     String STEP_REQUEST_CONFLICT = "TENANT_INGRESS_STEP_REQUEST_CONFLICT";
     String SNAPSHOT_CAPACITY = "TENANT_INGRESS_SNAPSHOT_CAPACITY";
-    int MAX_ACTIVE_SNAPSHOTS = 1_000;
+    int MAX_RETAINED_SNAPSHOTS = 1_000;
 
     List<DdcTenantIngressIntentBO> intents(String environment);
 
@@ -44,7 +44,7 @@ public interface DdcTenantIngressManagementRepository {
 
     DdcTenantIngressDesiredBO changeDesiredState(DdcTenantIngressDesiredBO desired, String state, int attempt);
 
-    int activeSnapshotCount(String environment);
+    long retainedSnapshotCount(String environment);
 
     void sealSnapshot(DdcTenantIngressIntentBO intent, DdcTenantIngressDesiredBO desired, String canonicalJson, String digest);
 

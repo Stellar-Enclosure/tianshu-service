@@ -88,7 +88,7 @@ public interface DdcTenantIngressManagementMapper extends EgonColaMapper<DdcTena
                             @Param("fence") long fence, @Param("version") long version,
                             @Param("revoked") boolean revoked);
 
-    int countActiveSnapshots(@Param("tenantId") long tenantId, @Param("environment") String environment);
+    long countRetainedSnapshots(@Param("tenantId") long tenantId, @Param("environment") String environment);
 
     DdcTenantIngressSnapshotPO selectSnapshot(@Param("tenantId") long tenantId, @Param("bindingId") long bindingId,
                                              @Param("revision") long revision);

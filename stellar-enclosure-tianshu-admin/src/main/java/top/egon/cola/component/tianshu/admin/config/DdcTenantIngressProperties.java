@@ -5,7 +5,10 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Positive;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
+import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.validation.annotation.Validated;
 import top.egon.cola.platform.tianquan.shoubing.contract.ServiceIdentityPrincipal;
 import top.egon.cola.platform.tianquan.shoubing.contract.ServiceTokenContext;
@@ -21,20 +24,26 @@ import java.util.Set;
 @ConfigurationProperties("egon.cola.component.tianshu.tenant-ingress")
 public record DdcTenantIngressProperties(
         @NotBlank @Pattern(regexp = "[a-z0-9][a-z0-9-]{0,31}") String environment,
-        Map<@NotBlank String, @Valid CallerBindingDTO> callers) {
+        Map<@NotBlank String, @Valid CallerBindingDTO> callers,
+        @NotNull @Positive @DefaultValue(DdcTenantIngressProperties.CONTROL_OWNER) Long controlOwnerIdentityTenantId) {
     public static final String ON = "egon.cola.platform.tianquan.shoubing.tenant-ingress.enabled";
     public static final String CONTROL_OWNER = "119667689788309504";
     public static final String SNAPSHOT_SCOPE = "service:tenant-ingress:snapshot";
     public static final Set<String> LOCAL_APPS = Set.of("portal", "tianquan-jianshen", "yuheng", "tianshu", "tianquan-shoubing");
 
+    @ConstructorBinding
     public DdcTenantIngressProperties {
         callers = callers == null ? Map.of() : Map.copyOf(callers);
+    }
+
+    public DdcTenantIngressProperties(String environment, Map<String, CallerBindingDTO> callers) {
+        this(environment, callers, Long.valueOf(CONTROL_OWNER));
     }
 
     public Optional<CallerBindingDTO> authorizedCaller(IdpAuthenticationToken token) {
         if (!(token.getPrincipal() instanceof ServiceIdentityPrincipal principal)
                 || principal.scopeContext() != ServiceTokenContext.TENANT
-                || !CONTROL_OWNER.equals(principal.tenantId()) || principal.resourceVersion() <= 0
+                || !controlOwnerIdentityTenantId.toString().equals(principal.tenantId()) || principal.resourceVersion() <= 0
                 || !principal.scopes().contains(SNAPSHOT_SCOPE) || !environment.equals(principal.sourceEnvironment())
                 || token.getAuthorities().stream().noneMatch(authority -> ("SCOPE_" + SNAPSHOT_SCOPE).equals(authority.getAuthority()))) {
             return Optional.empty();

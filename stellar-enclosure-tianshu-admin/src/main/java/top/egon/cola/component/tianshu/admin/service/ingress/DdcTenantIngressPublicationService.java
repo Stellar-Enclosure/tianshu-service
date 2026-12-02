@@ -240,11 +240,11 @@ public class DdcTenantIngressPublicationService {
         var previous = previous(config);
         var lockedIntents = management.lockIntents(ENV);
         var previousTenants = verifyHistory(command.document(), previous, lockedIntents);
-        applyIntents(command, byIntentCode(lockedIntents), previousTenants);
         long enabledCount = command.document().tenants().stream().filter(TenantBO::enabled).count();
-        if (management.activeSnapshotCount(ENV) + enabledCount > DdcTenantIngressManagementRepository.MAX_ACTIVE_SNAPSHOTS) {
+        if (management.retainedSnapshotCount(ENV) + enabledCount > DdcTenantIngressManagementRepository.MAX_RETAINED_SNAPSHOTS) {
             throw conflict(DdcTenantIngressManagementRepository.SNAPSHOT_CAPACITY);
         }
+        applyIntents(command, byIntentCode(lockedIntents), previousTenants);
 
         Instant occurredAt = clock.instant();
         LocalDateTime now = LocalDateTime.ofInstant(occurredAt, ZoneOffset.UTC);

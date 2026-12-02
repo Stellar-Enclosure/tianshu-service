@@ -86,7 +86,7 @@ public class DdcTenantIngressLeaseService {
 
     private List<DdcTenantIngressLeaseRowBO> authorityBatch(Set<String> allowedApps, List<KnownRevisionBO> known) {
         try {
-            var mapped = registry.requireByIdentityTenantId(DdcTenantIngressProperties.CONTROL_OWNER);
+            var mapped = registry.requireByIdentityTenantId(properties.controlOwnerIdentityTenantId().toString());
             var owner = new DdcTenantContextDTO(mapped.getTenantId(), mapped.getIdentityTenantId(), "service:tenant-ingress");
             return contexts.call(owner, () -> transaction.execute(
                     status -> repository.readPrimaryBatch(properties.environment(), allowedApps, known, MAX_ENTRIES + 1)));

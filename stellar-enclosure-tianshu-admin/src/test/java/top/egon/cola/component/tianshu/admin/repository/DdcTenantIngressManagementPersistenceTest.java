@@ -239,15 +239,26 @@ class DdcTenantIngressManagementPersistenceTest {
             store.sealSnapshot(bound, retried, material.material(), material.digest());
             return bound;
         });
-        assertThat(CONTEXTS.call(OWNER, () -> store.activeSnapshotCount("test"))).isEqualTo(1);
+        assertThat(CONTEXTS.call(OWNER, () -> store.retainedSnapshotCount("test"))).isEqualTo(1);
         assertThat(within(OWNER, readPrimary, () -> leases.readPrimaryBatch("test", Set.of("portal"), List.of(), 1001)))
                 .singleElement().satisfies(entry -> {
                     assertThat(entry.state()).isEqualTo("PREPARED");
                     assertThat(entry.material()).isEqualTo(material.material());
                 });
+        assertThat(db.update("""
+                INSERT INTO ddc_tenant_ingress_snapshot_t0
+                    (id,tenant_id,create_user_id,create_time,update_user_id,update_time,version,
+                     binding_id,revision,fence,digest,material,state)
+                SELECT 200000 + r,101,'fixture',now(),'fixture',now(),0,b.id,r,b.fence - 1,?,'{}','REVOKED'
+                FROM ddc_tenant_ingress_binding_t0 b CROSS JOIN generate_series(100,1098) AS r
+                WHERE b.tenant_id=101 AND b.environment='test' AND b.host=?
+                """, digest("{}"), HOST)).isEqualTo(999);
+        within(OWNER, writes, () -> {
+            store.sealSnapshot(attached, retried, material.material(), material.digest());
+            return null;
+        });
         var revoked = within(OWNER, writes, () -> store.advanceIntentFence(attached, true));
         assertThat(revoked.fence()).isEqualTo(3);
-        assertThat(CONTEXTS.call(OWNER, () -> store.activeSnapshotCount("test"))).isZero();
         var known = List.of(new KnownRevisionBO(HOST, 1));
         assertThat(within(OWNER, readPrimary, () -> leases.readPrimaryBatch("test", Set.of("portal"), known, 1001)))
                 .singleElement().satisfies(entry -> {
@@ -284,19 +295,11 @@ class DdcTenantIngressManagementPersistenceTest {
             return null;
         });
         var material = row(2, 4, 4, false);
-        db.update("""
-                INSERT INTO ddc_tenant_ingress_snapshot_t0
-                    (id,tenant_id,create_user_id,create_time,update_user_id,update_time,version,
-                     binding_id,revision,fence,digest,material,state)
-                SELECT 200000 + r,101,'fixture',now(),'fixture',now(),0,b.id,r,b.fence,?,'{}','PREPARED'
-                FROM ddc_tenant_ingress_binding_t0 b CROSS JOIN generate_series(100,1099) AS r
-                WHERE b.tenant_id=101 AND b.environment='test' AND b.host=?
-                """, digest("{}"), HOST);
-        assertThat(CONTEXTS.call(OWNER, () -> store.activeSnapshotCount("test"))).isEqualTo(1000);
         assertThatThrownBy(() -> within(OWNER, writes, () -> {
             store.sealSnapshot(revived, next, material.material(), material.digest());
             return null;
         })).hasMessage(DdcTenantIngressManagementRepository.SNAPSHOT_CAPACITY);
+        assertThat(CONTEXTS.call(OWNER, () -> store.retainedSnapshotCount("test"))).isEqualTo(1000);
     }
 
     private static void config(JdbcTemplate db, long tenant, long id, String environment) {

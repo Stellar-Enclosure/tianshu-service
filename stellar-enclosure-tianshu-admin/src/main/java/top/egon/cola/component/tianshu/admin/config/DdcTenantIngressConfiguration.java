@@ -89,10 +89,10 @@ public class DdcTenantIngressConfiguration {
             @Qualifier("egon.cola.component.mybatis-plus.sharding-top.egon.cola.component.common.mybatis.sharding.EgonColaShardingProperties")
             EgonColaShardingProperties sharding,
             @Qualifier("egonColaRoutingProfiles") Map<String, EgonColaRoutingProfileBO> profiles,
-            @Qualifier("ddcTenantRegistry") DdcTenantRegistry tenants) {
+            @Qualifier("ddcTenantRegistry") DdcTenantRegistry tenants, DdcTenantIngressProperties properties) {
         return () -> {
             DdcTenantIngressPersistenceGuard.requireRoutes(sharding, profiles);
-            tenants.requireByIdentityTenantId(DdcTenantIngressProperties.CONTROL_OWNER);
+            tenants.requireByIdentityTenantId(properties.controlOwnerIdentityTenantId().toString());
         };
     }
 
