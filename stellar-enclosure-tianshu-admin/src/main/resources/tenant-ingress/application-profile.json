@@ -1,0 +1,53 @@
+[
+  {
+    "appCode": "portal",
+    "shortCode": "portal",
+    "routes": [
+      "/api/v1/portal/applications",
+      "/api/v1/portal/files/avatar",
+      "/api/v1/portal/profile",
+      "/internal/public/tenant-ingress/config/portal.js"
+    ]
+  },
+  {
+    "appCode": "tianquan-jianshen",
+    "shortCode": "jianshen",
+    "routes": [
+      "/api",
+      "/internal/public/tenant-ingress/config/jianshen.js"
+    ]
+  },
+  {
+    "appCode": "tianquan-shoubing",
+    "shortCode": "",
+    "routes": [
+      "/.well-known/jwks.json",
+      "/.well-known/oauth-authorization-server",
+      "/.well-known/openid-configuration",
+      "/consent",
+      "/login",
+      "/logout",
+      "/oauth2/authorize",
+      "/oauth2/revoke",
+      "/oauth2/token",
+      "/password-change",
+      "/userinfo"
+    ]
+  },
+  {
+    "appCode": "tianshu",
+    "shortCode": "tianshu",
+    "routes": [
+      "/api",
+      "/internal/public/tenant-ingress/config/tianshu.js"
+    ]
+  },
+  {
+    "appCode": "yuheng",
+    "shortCode": "yuheng",
+    "routes": [
+      "/api",
+      "/internal/public/tenant-ingress/config/yuheng.js"
+    ]
+  }
+]
