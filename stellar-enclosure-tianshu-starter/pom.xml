@@ -17,6 +17,10 @@
     <name>stellar-enclosure-tianshu-starter</name>
     <description>Spring Boot starter for Stellar Enclosure dynamic config center.</description>
 
+    <properties>
+        <permission.producerArtifactVersion>${project.parent.version}</permission.producerArtifactVersion>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>top.egon</groupId>
@@ -142,7 +146,7 @@
                                         <arg>-Apac.repository=tianshu-service</arg>
                                         <arg>-Apac.commit=${permission.commit}</arg>
                                         <arg>-Apac.buildId=${permission.buildId}</arg>
-                                        <arg>-Apac.version=${project.parent.version}</arg>
+                                        <arg>-Apac.version=${permission.producerArtifactVersion}</arg>
                                     </compilerArgs>
                                 </configuration>
                             </execution>
