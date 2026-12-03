@@ -12,6 +12,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import top.egon.cola.component.outbox.api.TransactionalOutbox;
 import top.egon.cola.component.outbox.api.OutboxMessage;
 import top.egon.cola.component.tianshu.admin.common.DdcTenantIngressException;
+import top.egon.cola.component.tianshu.admin.config.DdcTenantIngressProvisioningProperties;
 import top.egon.cola.component.tianshu.admin.model.bo.*;
 import top.egon.cola.component.tianshu.admin.model.event.DdcTenantIngressChangedEvent;
 import top.egon.cola.component.tianshu.admin.repository.*;
@@ -26,6 +27,9 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class DdcTenantIngressProvisioningServiceTest {
+    private static final Instant NOW = Instant.parse("2026-12-02T10:00:00Z");
+    private static final String PROFILE = "b7a9fb1978b0e44ff424a879c69cfb596dc726b41b54259532bcb0d0f800eadd";
+
     @AfterEach void clean() { MDC.clear(); }
 
     @Test void preparesOnceAndRetainsPublishingWithSameTransactionHint() {
@@ -89,6 +93,54 @@ class DdcTenantIngressProvisioningServiceTest {
         verifyNoInteractions(f.client, f.materials, f.outbox);
         verify(f.management, never()).sealSnapshot(any(), any(), anyString(), anyString());
         assertThat(f.task.getStatus()).isEqualTo("PUBLISHING");
+    }
+
+    @Test void onlyReleasedContinuationCanAuthorizeAndReuseIdentityAndClients() {
+        var f = new Fixture(newCatalogSettings());
+        var continuation = f.continuation();
+        assertThat(f.deliver(continuation)).isFalse();
+        assertThat(f.deliver()).isTrue();
+        assertThat(f.rows.get("CATALOG_GATE").state()).isEqualTo("PENDING");
+        assertThat(f.task.getStatus()).isEqualTo("PUBLISHING");
+        assertThat(f.task.getPlatformEvidence().path("phase").asText()).isEqualTo("WAITING_CATALOG");
+        assertThat(f.deliver()).isTrue();
+        verifyNoInteractions(f.materials, f.outbox);
+        verify(f.client, never()).executeAuthorization(any(), anyString(), anyString(), anyString());
+
+        f.release();
+        assertThat(f.deliver()).isTrue();
+        verify(f.client, never()).executeAuthorization(any(), anyString(), anyString(), anyString());
+        assertThat(f.deliver(continuation)).isTrue();
+        assertThat(f.rows.get("AUTHORIZATION").state()).isEqualTo("SUCCEEDED");
+        assertThat(f.rows.get("READY").state()).isEqualTo("SUCCEEDED");
+        assertThat(f.deliver(continuation)).isTrue();
+        verify(f.client, times(1)).executeIdentity(any(), eq("IDENTITY"));
+        verify(f.client, times(1)).executeIdentity(any(), eq("CLIENTS"));
+        verify(f.client, times(1)).executeAuthorization(any(), eq("42"), eq("admin-subject"), eq(PROFILE));
+        verify(f.outbox, times(1)).enqueue(any());
+    }
+
+    @Test void trueAuthorizationFailureAfterReleaseUsesOnlyTheNewExplicitAttempt() {
+        var f = new Fixture(newCatalogSettings());
+        assertThat(f.deliver()).isTrue();
+        f.release();
+        when(f.client.executeAuthorization(any(), anyString(), anyString(), eq(PROFILE)))
+                .thenThrow(new DdcTenantIngressException(503, "OWNER_TEMPORARY"))
+                .thenReturn("auth-v2-receipt");
+        assertThat(f.deliver(f.continuation())).isTrue();
+        assertThat(f.rows.get("AUTHORIZATION").state()).isEqualTo("FAILED");
+        assertThat(f.task.getStatus()).isEqualTo("FAILED");
+        f.retry();
+        assertThat(f.deliver(f.continuation())).isFalse();
+        assertThat(f.deliver()).isTrue();
+        assertThat(f.rows.get("READY").state()).isEqualTo("SUCCEEDED");
+        assertThat(f.rows.get("CATALOG_GATE").state()).isEqualTo("SUCCEEDED");
+        verify(f.client, times(1)).executeIdentity(any(), eq("CLIENTS"));
+        verify(f.client, times(2)).executeAuthorization(any(), eq("42"), eq("admin-subject"), eq(PROFILE));
+    }
+
+    private static DdcTenantIngressProvisioningProperties newCatalogSettings() {
+        return DdcTenantIngressPublicationServiceTest.gateProperties(Set.of("test1", "test2"), NOW.plusSeconds(600), PROFILE);
     }
 
     @Test void originalOwnershipIsRecoveredBeforeAssociatedCurrentCommand() {
@@ -158,6 +210,16 @@ class DdcTenantIngressProvisioningServiceTest {
         final DdcTenantIngressChangedEvent original = event(1);
         final DdcTenantIngressProvisioningService service;
         Fixture() {
+            this(new DdcTenantIngressProvisioningProperties(false, null, null, null, null, null, Map.of()));
+        }
+        Fixture(DdcTenantIngressProvisioningProperties properties) {
+            if (!properties.catalogGatedBindings().isEmpty()) {
+                var current = document.get();
+                var tenant = current.tenants().getFirst();
+                document.set(new DdcTenantIngressDocumentBO(current.environment(), current.domainSuffix(), List.of(
+                        new DdcTenantIngressDocumentBO.TenantBO(tenant.code(), tenant.name(), tenant.hostname(), true,
+                                tenant.provisioning(), DdcTenantIngressCatalogGate.FULL_APPLICATIONS)), "{}", "a".repeat(64)));
+            }
             var origin = commands.current(document.get(), document.get().tenants().getFirst(), "100", 1, null);
             intent.set(new DdcTenantIngressIntentBO(1,"test","test1","test1.stellar.k8s.internal.egon.top","auth-test1.stellar.k8s.internal.egon.top","create",null,"admin-subject",null,
                     "100",1,commands.digest(origin),commands.canonical(origin),1,false,0));
@@ -190,18 +252,33 @@ class DdcTenantIngressProvisioningServiceTest {
             });
             when(client.executeIdentity(any(),anyString())).thenAnswer(c -> { assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();return "IDENTITY".equals(c.getArgument(1))?"id-receipt":"client-receipt"; });
             when(client.executeAuthorization(any(),anyString(),nullable(String.class))).thenAnswer(c -> { assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();return "auth-receipt"; });
+            when(client.executeAuthorization(any(), anyString(), anyString(), eq(PROFILE))).thenAnswer(c -> {
+                assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+                return "auth-v2-receipt";
+            });
             when(receipts.readIdentity(any(),anyString(),anyString())).thenReturn(new DdcTenantIngressOwnerReceiptCodec.IdentityReceiptBO("42","admin-subject"));
             when(materials.prepared(anyString(),any(),any(),anyLong(),anyString())).thenReturn(json.createObjectNode().put("identityTenantId","42"));
             doAnswer(c -> {assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();return null;}).when(outbox).enqueue(any(OutboxMessage.class));
             var registry=mock(DdcTenantRegistry.class);when(registry.requireByIdentityTenantId("7")).thenReturn(DdcTenantBindingDTO.builder().tenantId(101L).identityTenantId("7").enabled(true).build());
             service=new DdcTenantIngressProvisioningService(items,tasks,management,commands,client,receipts,materials,accepted,tx,json,codec,
-                    Clock.fixed(Instant.parse("2026-12-02T10:00:00Z"),ZoneOffset.UTC),registry,new DdcTenantIngressControlProperties(7L),outbox);
+                    Clock.fixed(NOW,ZoneOffset.UTC),registry,new DdcTenantIngressControlProperties(7L),outbox,properties);
         }
         DdcTenantIngressStepBO finish(DdcTenantIngressStepBO s,String state,String result,String error){
             var next=new DdcTenantIngressStepBO(s.id(),s.changeId(),s.code(),s.step(),s.requestDigest(),state,result,error,s.version()+1);rows.put(s.step(),next);return next;
         }
         DdcTenantIngressChangedEvent event(int attempt){return new DdcTenantIngressChangedEvent(DdcTenantIngressChangedEvent.eventId(101,"100",attempt,"test1"),1,"test","test1","1",Instant.parse("2026-12-02T10:00:00Z"));}
-        boolean deliver(){var event=event(desired.get().attempt());MDC.put("tenantId","101");MDC.put("userId","system:outbox:"+event.eventId());return service.reconcile(event);}
+        boolean deliver(){return deliver(event(desired.get().attempt()));}
+        boolean deliver(DdcTenantIngressChangedEvent event){
+            MDC.put("tenantId","101");MDC.put("userId","system:outbox:"+event.eventId());return service.reconcile(event);
+        }
+        DdcTenantIngressChangedEvent continuation() {
+            return new DdcTenantIngressChangedEvent(DdcTenantIngressChangedEvent.catalogContinuationId(101, "100", 1, 1, "test1"),
+                    1, "test", "test1", "1", NOW);
+        }
+        void release() {
+            finish(rows.get("CATALOG_GATE"), "SUCCEEDED",
+                    DdcTenantIngressCatalogGate.releaseReceipt(codec, continuation().eventId(), 1, PROFILE), null);
+        }
         void retry(){var d=desired.get();task.setStatus("PUBLISHING").setAttemptCount(d.attempt()+1);desired.set(new DdcTenantIngressDesiredBO(d.id(),d.configItemId(),d.revision(),d.changeId(),d.material(),d.digest(),"PUBLISHING",d.attempt()+1,d.version()+1));}
     }
     static final class LocalTransactions extends AbstractPlatformTransactionManager {

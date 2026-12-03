@@ -1,10 +1,12 @@
 package top.egon.cola.component.tianshu.admin.config;
 
 import java.net.URI;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
 import top.egon.cola.platform.tianquan.shoubing.contract.ServiceTokenContext;
 import top.egon.cola.platform.tianquan.shoubing.starter.client.IdpServiceTokenRequest;
 import top.egon.cola.platform.tianquan.shoubing.starter.ingress.TenantIngressFormats;
@@ -14,7 +16,8 @@ import top.egon.cola.platform.tianquan.shoubing.starter.ingress.TenantIngressFor
 public record DdcTenantIngressProvisioningProperties(
         boolean enabled, EndpointBO identityEndpoint, EndpointBO authorizationEndpoint,
         String portalEnvironment, String permissionNamespace, String permissionEnvironment,
-        Map<String, WorkbenchBO> workbenches) {
+        Map<String, WorkbenchBO> workbenches, Set<String> catalogGatedBindings, Instant catalogGateExpiresAt,
+        String authorizationPolicyProfileDigest) {
 
     public static final String PREFIX = "egon.cola.component.tianshu.tenant-ingress.provisioning";
     public static final String IDENTITY_EXECUTE = "/internal/v1/tenant-ingress/identity-provisions:execute";
@@ -22,10 +25,19 @@ public record DdcTenantIngressProvisioningProperties(
     public static final String AUTHORIZATION_EXECUTE = "/internal/v1/tenant-ingress/authorization-provisions:execute";
     public static final String IDENTITY_SCOPE = "service:tenant-ingress:identity-provision";
     public static final String AUTHORIZATION_SCOPE = "service:tenant-ingress:authorization-execute";
+    public static final int AUTHORIZATION_POLICY_PROFILE_VERSION = 2;
     private static final Set<String> CHILDREN = Set.of("tianquan-jianshen", "tianshu", "yuheng");
 
+    @ConstructorBinding
     public DdcTenantIngressProvisioningProperties {
         workbenches = workbenches == null ? Map.of() : Map.copyOf(workbenches);
+        catalogGatedBindings = catalogGatedBindings == null ? Set.of() : Set.copyOf(catalogGatedBindings);
+        if (catalogGatedBindings.isEmpty()) {
+            if (catalogGateExpiresAt != null || authorizationPolicyProfileDigest != null) throw invalid();
+        } else if (!enabled || !Set.of("test1", "test2").equals(catalogGatedBindings) || catalogGateExpiresAt == null
+                || authorizationPolicyProfileDigest != null && !authorizationPolicyProfileDigest.matches("[0-9a-f]{64}")) {
+            throw invalid();
+        }
         if (enabled) {
             if (identityEndpoint == null || authorizationEndpoint == null
                     || !metadataCode(portalEnvironment) || !metadataCode(permissionNamespace)
@@ -36,6 +48,12 @@ public record DdcTenantIngressProvisioningProperties(
             authorizationEndpoint.validate(AUTHORIZATION_EXECUTE, AUTHORIZATION_SCOPE);
             workbenches.values().forEach(WorkbenchBO::validate);
         }
+    }
+
+    public DdcTenantIngressProvisioningProperties(boolean enabled, EndpointBO identityEndpoint, EndpointBO authorizationEndpoint,
+            String portalEnvironment, String permissionNamespace, String permissionEnvironment, Map<String, WorkbenchBO> workbenches) {
+        this(enabled, identityEndpoint, authorizationEndpoint, portalEnvironment, permissionNamespace, permissionEnvironment,
+                workbenches, Set.of(), null, null);
     }
 
     public record EndpointBO(URI url, String registrationId, String appId, URI issuer, URI audience,

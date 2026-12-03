@@ -19,6 +19,8 @@ import top.egon.cola.component.tianshu.admin.model.bo.DdcTenantIngressProvisionC
 import top.egon.cola.platform.tianquan.shoubing.starter.ingress.TenantIngressFormats;
 import top.egon.cola.platform.tianquan.shoubing.starter.ingress.TenantIngressMaterialCodec;
 
+import static top.egon.cola.component.tianshu.admin.config.DdcTenantIngressProvisioningProperties.AUTHORIZATION_POLICY_PROFILE_VERSION;
+
 /** Validates the complete owner wire representation before success can leave the adapter. */
 @Slf4j
 public class DdcTenantIngressOwnerReceiptCodec {
@@ -28,6 +30,11 @@ public class DdcTenantIngressOwnerReceiptCodec {
             "tenantState", "identityState", "membershipState", "issuer", "applications");
     private static final Set<String> AUTHORIZATION_FIELDS = Set.of("outcome", "step", "changeId", "bindingCode", "desiredRevision",
             "requestDigest", "environment", "identityTenantId", "applications");
+    private static final Set<String> AUTHORIZATION_V2_FIELDS = Set.of("outcome", "step", "changeId", "bindingCode", "desiredRevision",
+            "requestDigest", "environment", "identityTenantId", "applications", "policyProfileVersion", "policyProfileDigest",
+            "applicationResults");
+    private static final Set<String> APPLICATION_RESULT_FIELDS = Set.of("application", "decision");
+    private static final Set<String> SKIP_DEFAULT_ROLE_APPS = Set.of("portal", "tianquan-jianshen");
     private static final Set<String> APPLICATION_FIELDS = Set.of("app", "registrationId", "clientId", "resource", "redirectUri",
             "popupRedirectUri", "embeddedPopupRedirectUri", "scopes");
     private static final String CLIENTS = "CLIENTS";
@@ -63,9 +70,23 @@ public class DdcTenantIngressOwnerReceiptCodec {
                 command.authHost(), command.initialAdminSubject(), command.identityTenantId(), command.applications());
     }
 
-    String authorization(byte[] response, DdcTenantIngressProvisionCommandBO command, String verifiedIdentityTenantId) {
+    String authorization(byte[] response, DdcTenantIngressProvisionCommandBO command, String verifiedIdentityTenantId,
+            String policyProfileDigest) {
         var node = read(response);
-        fields(node, AUTHORIZATION_FIELDS);
+        requireAuthorization(node, command, verifiedIdentityTenantId, policyProfileDigest);
+        return canonical(node);
+    }
+
+    void readAuthorization(String receipt, DdcTenantIngressProvisionCommandBO command, String verifiedIdentityTenantId,
+            String policyProfileDigest) {
+        var node = readStored(receipt);
+        requireAuthorization(node, command, verifiedIdentityTenantId, policyProfileDigest);
+        if (!receipt.equals(canonical(node))) throw invalid();
+    }
+
+    private static void requireAuthorization(JsonNode node, DdcTenantIngressProvisionCommandBO command,
+            String verifiedIdentityTenantId, String policyProfileDigest) {
+        fields(node, policyProfileDigest == null ? AUTHORIZATION_FIELDS : AUTHORIZATION_V2_FIELDS);
         String outcome = text(node, "outcome");
         if (!"PRESERVED".equals(outcome) && !("create".equals(command.mode()) && "PROVISIONED".equals(outcome))) {
             throw invalid();
@@ -78,7 +99,33 @@ public class DdcTenantIngressOwnerReceiptCodec {
         requireText(node, "environment", command.environment());
         requireText(node, "identityTenantId", verifiedIdentityTenantId);
         if (!command.applications().equals(texts(node.get("applications"), 4))) throw invalid();
-        return canonical(node);
+        if (policyProfileDigest != null) requireApplicationResults(node, command, policyProfileDigest, outcome);
+    }
+
+    private static void requireApplicationResults(JsonNode node, DdcTenantIngressProvisionCommandBO command,
+            String policyProfileDigest, String outcome) {
+        var version = node.path("policyProfileVersion");
+        if (!version.isInt() || version.intValue() != AUTHORIZATION_POLICY_PROFILE_VERSION) throw invalid();
+        requireText(node, "policyProfileDigest", policyProfileDigest);
+        var results = node.path("applicationResults");
+        if (!results.isArray() || results.size() != command.applications().size()) throw invalid();
+        boolean initialized = false;
+        for (int index = 0; index < results.size(); index++) {
+            JsonNode result = results.get(index);
+            fields(result, APPLICATION_RESULT_FIELDS);
+            String app = command.applications().get(index);
+            requireText(result, "application", app);
+            if ("adopt".equals(command.mode())) {
+                requireText(result, "decision", "PRESERVED");
+            } else if (SKIP_DEFAULT_ROLE_APPS.contains(app)) {
+                requireText(result, "decision", "SKIP_DEFAULT_ROLE");
+            } else {
+                String decision = text(result, "decision");
+                if (!Set.of("INITIALIZED", "ALREADY_INITIALIZED").contains(decision)) throw invalid();
+                initialized |= "INITIALIZED".equals(decision);
+            }
+        }
+        if (!(initialized ? "PROVISIONED" : "PRESERVED").equals(outcome)) throw invalid();
     }
 
     ClientsReceiptBO clients(String response, String bindingCode, String revision, String requestDigest, String environment,

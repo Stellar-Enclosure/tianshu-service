@@ -31,6 +31,7 @@ import java.util.UUID;
 import top.egon.cola.component.outbox.api.TransactionalOutbox;
 import top.egon.cola.component.outbox.api.OutboxMessage;
 import java.util.function.BiFunction;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /** Current-head fenced, durable owner step pipeline. External calls never hold a local SQL transaction. */
@@ -54,6 +55,7 @@ public class DdcTenantIngressProvisioningService {
     @Qualifier("ddcTenantRegistry") private final DdcTenantRegistry tenants;
     private final DdcTenantIngressControlProperties control;
     @Qualifier("transactionalOutbox") private final TransactionalOutbox outbox;
+    private final DdcTenantIngressProvisioningProperties properties;
 
     public boolean reconcile(DdcTenantIngressChangedEvent event) {
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
@@ -70,6 +72,8 @@ public class DdcTenantIngressProvisioningService {
                 local(event, "DISABLED_LOCAL", command, null);
                 return true;
             }
+            if (DdcTenantIngressCatalogGate.applies(properties, command.bindingCode(), command.mode())
+                    && !DdcTenantIngressCatalogGate.open(properties, clock.instant())) return true;
             if (!command.changeId().equals(command.originChangeId())) {
                 var origin = commands.origin(current.intent());
                 remote(event, "ORIGIN_IDENTITY", origin, () -> {
@@ -91,8 +95,17 @@ public class DdcTenantIngressProvisioningService {
                 if (!identity.equals(proof)) throw conflict();
                 return result;
             });
-            remote(event, "AUTHORIZATION", command, () -> client.executeAuthorization(command,
-                    identity.identityTenantId(), identity.adminSubject()));
+            var gate = catalogGate(event, command);
+            if (!gate.mayAuthorize()) return true;
+            String profileDigest = gate.policyProfileDigest();
+            if (profileDigest == null) {
+                remote(event, "AUTHORIZATION", command, () -> client.executeAuthorization(command,
+                        identity.identityTenantId(), identity.adminSubject()));
+            } else {
+                remote(event, "AUTHORIZATION", DdcTenantIngressCatalogGate.authorizationDigest(codec, commands.digest(command), profileDigest),
+                        () -> client.executeAuthorization(command, identity.identityTenantId(), identity.adminSubject(), profileDigest),
+                        result -> receipts.readAuthorization(result, command, identity.identityTenantId(), profileDigest));
+            }
             // Material computation and its strict decode occur outside the short persistence transaction too.
             var material = materials.prepared(Long.toString(current.desired().revision()), current.document(),
                     current.tenant(), Long.parseLong(identity.identityTenantId()), clientReceipt);
@@ -107,28 +120,67 @@ public class DdcTenantIngressProvisioningService {
 
     private String remote(DdcTenantIngressChangedEvent event, String name, DdcTenantIngressProvisionCommandBO command,
             Supplier<String> action) {
+        return remote(event, name, commands.digest(command), action, ignored -> { });
+    }
+
+    private String remote(DdcTenantIngressChangedEvent event, String name, String requestDigest, Supplier<String> action,
+            Consumer<String> verifyStoredResult) {
         var pending = required(withCurrent(event, (task, desired) -> {
             // Another code may fail during an in-flight callback. It may finish, but a known failure cannot restart.
             var existing = management.step(desired.changeId(), event.bindingCode(), name).orElse(null);
             if ("FAILED".equals(task.getStatus()) && existing != null && "FAILED".equals(existing.state())) throw new StaleDelivery();
-            return management.beginStep(desired.changeId(), event.bindingCode(), name, commands.digest(command));
+            return management.beginStep(desired.changeId(), event.bindingCode(), name, requestDigest);
         }));
-        if ("SUCCEEDED".equals(pending.state())) return pending.result();
+        if ("SUCCEEDED".equals(pending.state())) {
+            verifyStoredResult.accept(pending.result());
+            return pending.result();
+        }
         final String result;
         try {
             result = Objects.requireNonNull(action.get(), "TENANT_INGRESS_EMPTY_OWNER_RECEIPT");
+            verifyStoredResult.accept(result);
         } catch (DdcTenantIngressException failure) {
             recordFailure(event, name, failure.code());
             throw new OwnerFailure(); // failure was durably recorded; subsequent redelivery sees the failed code
         }
         return required(withCurrent(event, (task, desired) -> {
             var actual = management.step(desired.changeId(), event.bindingCode(), name).orElseThrow(StaleDelivery::new);
-            if (!commands.digest(command).equals(actual.requestDigest())) throw conflict();
+            if (!requestDigest.equals(actual.requestDigest())) throw conflict();
             if ("SUCCEEDED".equals(actual.state())) {
                 if (!result.equals(actual.result())) throw conflict();
                 return actual.result();
             }
             return management.completeStep(actual, result).result();
+        }));
+    }
+
+    private CatalogGateResultBO catalogGate(DdcTenantIngressChangedEvent event, DdcTenantIngressProvisionCommandBO command) {
+        return required(withCurrent(event, (task, desired) -> {
+            var step = management.step(desired.changeId(), event.bindingCode(), DdcTenantIngressCatalogGate.STEP).orElse(null);
+            boolean scoped = DdcTenantIngressCatalogGate.applies(properties, command.bindingCode(), command.mode());
+            if (!scoped && step == null) return new CatalogGateResultBO(true, null);
+            if (!scoped || !DdcTenantIngressCatalogGate.FULL_APPLICATIONS.equals(command.applications())) {
+                throw DdcTenantIngressCatalogGate.conflict();
+            }
+            if (!DdcTenantIngressCatalogGate.open(properties, clock.instant())) return new CatalogGateResultBO(false, null);
+            String digest = DdcTenantIngressCatalogGate.requestDigest(codec, commands.digest(command), properties.catalogGateExpiresAt());
+            if (step == null) {
+                management.beginStep(desired.changeId(), event.bindingCode(), DdcTenantIngressCatalogGate.STEP, digest);
+                projectProgress(task, desired, null);
+                return new CatalogGateResultBO(false, null);
+            }
+            if (!digest.equals(step.requestDigest())) throw DdcTenantIngressCatalogGate.conflict();
+            if (DdcTenantIngressCatalogGate.pending(step)) return new CatalogGateResultBO(false, null);
+
+            var release = DdcTenantIngressCatalogGate.readRelease(codec, step, task.getTenantId(), desired.revision());
+            if (!release.policyProfileDigest().equals(properties.authorizationPolicyProfileDigest()) || release.attempt() > desired.attempt()) {
+                throw DdcTenantIngressCatalogGate.conflict();
+            }
+            // An explicit FAILED retry keeps successful prerequisites but receives a new normal attempt event.
+            boolean mayAuthorize = event.eventId().equals(release.eventId())
+                    || desired.attempt() > release.attempt() && event.eventId().equals(DdcTenantIngressChangedEvent.eventId(
+                            task.getTenantId(), desired.changeId(), desired.attempt(), event.bindingCode()));
+            return new CatalogGateResultBO(mayAuthorize, release.policyProfileDigest());
         }));
     }
 
@@ -181,6 +233,7 @@ public class DdcTenantIngressProvisioningService {
         var rows = management.steps(desired.changeId());
         boolean failed = false;
         boolean allReady = true;
+        boolean waitingCatalog = false;
         for (var tenant : accepted.read(desired).tenants()) {
             var own = rows.stream().filter(row -> row.code().equals(tenant.code())).toList();
             var error = own.stream().filter(row -> "FAILED".equals(row.state())).findFirst().orElse(null);
@@ -189,9 +242,11 @@ public class DdcTenantIngressProvisioningService {
 
             failed |= error != null;
             allReady &= prepared || disabled;
+            waitingCatalog |= own.stream().anyMatch(DdcTenantIngressCatalogGate::pending);
         }
         if (allReady) evidence.put("phase", "PREPARED");
         boolean taskFailed = failed || "FAILED".equals(task.getStatus());
+        if (!taskFailed && waitingCatalog) evidence.put("phase", DdcTenantIngressCatalogGate.WAITING);
         String failureStage = taskFailed ? failure == null ? task.getFailureStage() : failure : null;
         if (!management.updateTask(task, taskFailed ? "FAILED" : "PUBLISHING", evidence, failureStage,
                 LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC))) throw new StaleDelivery();
@@ -234,10 +289,23 @@ public class DdcTenantIngressProvisioningService {
                     || !Objects.equals(task.getTargetVersion(), desired.revision()) || !Objects.equals(task.getAttemptCount(), desired.attempt())
                     || !List.of("PUBLISHING", "FAILED").contains(task.getStatus())
                     || DdcTenantIngressRoutePublicationService.ROUTE_GATE.equals(task.getFailureStage())
-                    || !(DdcTenantIngressChangedEvent.eventId(owner.getTenantId(), desired.changeId(), desired.attempt(), event.bindingCode()).equals(event.eventId())
-                        || preparedEventId(owner.getTenantId(), desired.changeId(), desired.attempt(), event.bindingCode()).equals(event.eventId()))) return null;
+                    || !knownEvent(event, owner.getTenantId(), desired)) return null;
             return action.apply(task, desired);
         });
+    }
+
+    private boolean knownEvent(DdcTenantIngressChangedEvent event, long owner, DdcTenantIngressDesiredBO desired) {
+        String code = event.bindingCode();
+        String changeId = desired.changeId();
+        int attempt = desired.attempt();
+        if (DdcTenantIngressChangedEvent.eventId(owner, changeId, attempt, code).equals(event.eventId())
+                || preparedEventId(owner, changeId, attempt, code).equals(event.eventId())) return true;
+        if (!DdcTenantIngressChangedEvent.catalogContinuationId(owner, changeId, desired.revision(), attempt, code).equals(event.eventId())) {
+            return false;
+        }
+        var step = management.step(changeId, code, DdcTenantIngressCatalogGate.STEP).orElse(null);
+        return step != null && "SUCCEEDED".equals(step.state())
+                && DdcTenantIngressCatalogGate.readRelease(codec, step, owner, desired.revision()).eventId().equals(event.eventId());
     }
 
     public static boolean isIngress(DdcPublishTaskBO task) {
@@ -258,6 +326,7 @@ public class DdcTenantIngressProvisioningService {
     private static DdcTenantIngressException conflict() { return new DdcTenantIngressException(409, "TENANT_INGRESS_IDENTITY_RECEIPT_CONFLICT"); }
     private record CurrentVO(DdcTenantIngressDesiredBO desired, DdcTenantIngressIntentBO intent,
                              DdcTenantIngressDocumentBO document, TenantBO tenant, boolean failedCode) { }
+    private record CatalogGateResultBO(boolean mayAuthorize, String policyProfileDigest) { }
     private static final class StaleDelivery extends RuntimeException {
         private static final long serialVersionUID = 1L;
     }

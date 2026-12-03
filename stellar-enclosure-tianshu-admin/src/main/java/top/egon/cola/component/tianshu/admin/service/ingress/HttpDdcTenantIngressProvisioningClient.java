@@ -23,6 +23,7 @@ import top.egon.cola.component.tianshu.admin.model.bo.DdcTenantIngressProvisionC
 import top.egon.cola.platform.tianquan.shoubing.starter.client.IdpServiceOAuth2Client;
 
 import static top.egon.cola.component.tianshu.admin.config.DdcTenantIngressProvisioningProperties.AUTHORIZATION_SCOPE;
+import static top.egon.cola.component.tianshu.admin.config.DdcTenantIngressProvisioningProperties.AUTHORIZATION_POLICY_PROFILE_VERSION;
 import static top.egon.cola.component.tianshu.admin.config.DdcTenantIngressProvisioningProperties.IDENTITY_SCOPE;
 import static top.egon.cola.component.tianshu.admin.config.DdcTenantIngressProvisioningProperties.IDENTITY_VALIDATE;
 
@@ -75,10 +76,18 @@ public class HttpDdcTenantIngressProvisioningClient implements DdcTenantIngressP
 
     @Override
     public String executeAuthorization(DdcTenantIngressProvisionCommandBO command, String tenantId, String subject) {
+        return executeAuthorization(command, tenantId, subject, null);
+    }
+
+    @Override
+    public String executeAuthorization(DdcTenantIngressProvisionCommandBO command, String tenantId, String subject,
+            String policyProfileDigest) {
         rejectTransaction();
         if (!DdcTenantIngressOwnerReceiptCodec.positiveLong(tenantId)
                 || !Objects.equals(subject, command.initialAdminSubject())
-                || command.identityTenantId() != null && !command.identityTenantId().equals(tenantId)) {
+                || command.identityTenantId() != null && !command.identityTenantId().equals(tenantId)
+                || policyProfileDigest != null && (!policyProfileDigest.matches("[0-9a-f]{64}")
+                        || !DdcTenantIngressCatalogGate.FULL_APPLICATIONS.equals(command.applications()))) {
             throw invalidCommand();
         }
         var payload = mapper.createObjectNode().put("changeId", command.changeId())
@@ -86,9 +95,12 @@ public class HttpDdcTenantIngressProvisioningClient implements DdcTenantIngressP
                 .put("requestDigest", command.requestDigest()).put("environment", command.environment())
                 .put("identityTenantId", tenantId).put("mode", command.mode()).put("adminSubject", subject);
         command.applications().forEach(payload.putArray("applications")::add);
+        if (policyProfileDigest != null) {
+            payload.put("policyProfileVersion", AUTHORIZATION_POLICY_PROFILE_VERSION).put("policyProfileDigest", policyProfileDigest);
+        }
         var endpoint = properties.authorizationEndpoint();
         return invoke(endpoint, endpoint.url(), AUTHORIZATION_SCOPE, payload.toString(),
-                value -> receipts.authorization(value, command, tenantId));
+                value -> receipts.authorization(value, command, tenantId, policyProfileDigest));
     }
 
     private String invoke(EndpointBO endpoint, URI url, String scope, String payload, Function<byte[], String> validate) {

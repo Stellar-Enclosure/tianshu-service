@@ -27,6 +27,7 @@ import top.egon.cola.component.outbox.common.exception.OutboxException;
 import top.egon.cola.component.tianshu.admin.common.DdcAdminException;
 import top.egon.cola.component.tianshu.admin.common.DdcTenantIngressException;
 import top.egon.cola.component.tianshu.admin.config.DdcAdminProperties;
+import top.egon.cola.component.tianshu.admin.config.DdcTenantIngressProvisioningProperties;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcConfigItemBO;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcConfigVersionBO;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcPublishTaskBO;
@@ -34,6 +35,7 @@ import top.egon.cola.component.tianshu.admin.model.bo.DdcTenantIngressDesiredBO;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcTenantIngressDocumentBO;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcTenantIngressDocumentBO.TenantBO;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcTenantIngressIntentBO;
+import top.egon.cola.component.tianshu.admin.model.bo.DdcTenantIngressStepBO;
 import top.egon.cola.component.tianshu.admin.model.dto.DdcConfigPreviewQuery;
 import top.egon.cola.component.tianshu.admin.model.dto.DdcPublishRequest;
 import top.egon.cola.component.tianshu.admin.model.event.DdcTenantIngressChangedEvent;
@@ -118,6 +120,7 @@ public class DdcTenantIngressPublicationService {
     private final DdcAdminProperties properties;
     @Qualifier("ddcPublishTransactionTemplate") private final TransactionTemplate transaction;
     @Qualifier("ddcPublishClock") private final Clock clock;
+    private final DdcTenantIngressProvisioningProperties provisioningProperties;
 
     public DdcTenantIngressDocumentBO validateDraft(DdcConfigItemBO item, String content) {
         long owner = access.requireControlOwner(DdcPermissionCodes.TENANT_INGRESS_WRITE).tenantId();
@@ -199,10 +202,23 @@ public class DdcTenantIngressPublicationService {
         requireNoTransaction();
         requireChangeId(changeId);
         var task = inspect(() -> tasks.findByChangeId(changeId).orElseThrow(() -> conflict(RETRY_CONFLICT)));
-        if (!isTenantIngress(task) || !Objects.equals(owner.tenantId(), task.getTenantId())
-                || !FAILED.equals(task.getStatus()) || task.getAttemptCount() == null) {
+        if (!isTenantIngress(task) || !Objects.equals(owner.tenantId(), task.getTenantId()) || task.getAttemptCount() == null) {
             throw conflict(RETRY_CONFLICT);
         }
+        if (!provisioningProperties.catalogGatedBindings().isEmpty() && List.of(PUBLISHING, "SUCCESS").contains(task.getStatus())) {
+            var continued = commit(changeId, () -> continueCatalog(owner.tenantId(), task, started),
+                    recovered -> inspect(() -> verifyRecoveredCatalogContinuation(owner.tenantId(), task, recovered)));
+            // The retry response acknowledges the release command. The task query reports later Route progress.
+            var receipt = DdcPublishResultVO.from(continued);
+            receipt.setStatus(PUBLISHING);
+            receipt.setAckCount(0);
+            receipt.setFailedCount(0);
+            receipt.setIgnoredCount(0);
+            receipt.setTimeoutCount(0);
+            receipt.setErrorMessage(null);
+            return receipt;
+        }
+        if (!FAILED.equals(task.getStatus())) throw conflict(RETRY_CONFLICT);
         int nextAttempt = Math.addExact(task.getAttemptCount(), 1);
         var retried = commit(changeId, () -> retry(owner.tenantId(), task, nextAttempt, started),
                 recovered -> inspect(() -> verifyRecoveredRetry(owner.tenantId(), task, nextAttempt, recovered)));
@@ -291,6 +307,11 @@ public class DdcTenantIngressPublicationService {
         for (TenantBO entry : command.document().tenants()) {
             var prior = intents.get(entry.code());
             if (!entry.enabled() && prior != null) continue;
+            if (DdcTenantIngressCatalogGate.applies(provisioningProperties, entry.code(), entry.provisioning().mode())
+                    && (!DdcTenantIngressCatalogGate.open(provisioningProperties, clock.instant())
+                            || !DdcTenantIngressCatalogGate.FULL_APPLICATIONS.equals(entry.applications().stream().sorted().toList()))) {
+                throw DdcTenantIngressCatalogGate.conflict();
+            }
             var provisioningClient = provisioning.getIfAvailable();
             if (provisioningClient == null) throw unavailable(UNAVAILABLE);
             var current = prior != null && prior.identityTenantId() == null
@@ -353,6 +374,91 @@ public class DdcTenantIngressPublicationService {
         recordAccepted(task, RETRY_METHOD, started);
         enqueue(owner, task, document, occurredAt);
         return task;
+    }
+
+    private DdcPublishTaskBO continueCatalog(long owner, DdcPublishTaskBO observed, long started) {
+        var config = requireDocument(findDocument(true).orElseThrow(DdcTenantIngressCatalogGate::conflict), owner);
+        var task = tasks.findForUpdateByChangeId(observed.getChangeId()).orElseThrow(DdcTenantIngressCatalogGate::conflict);
+        var desired = previous(config);
+        requireCurrent(owner, config, task, desired, DdcTenantIngressCatalogGate.CONFLICT);
+        var steps = catalogContinuationSteps(owner, observed, task, desired);
+        if (steps.stream().noneMatch(DdcTenantIngressCatalogGate::pending)) return task;
+        if (!PUBLISHING.equals(task.getStatus()) || !DdcTenantIngressCatalogGate.WAITING.equals(task.getPlatformEvidence().path("phase").textValue())
+                || !Objects.equals(task.getVersion(), observed.getVersion())) throw DdcTenantIngressCatalogGate.conflict();
+
+        Instant now = clock.instant();
+        if (!DdcTenantIngressCatalogGate.open(provisioningProperties, now)) throw DdcTenantIngressCatalogGate.conflict();
+        String profile = provisioningProperties.authorizationPolicyProfileDigest();
+        for (var step : steps) {
+            if (!DdcTenantIngressCatalogGate.pending(step)) continue;
+            String eventId = DdcTenantIngressChangedEvent.catalogContinuationId(owner, desired.changeId(), desired.revision(),
+                    desired.attempt(), step.code());
+            management.completeStep(step, DdcTenantIngressCatalogGate.releaseReceipt(codec, eventId, desired.attempt(), profile));
+            enqueue(owner, new DdcTenantIngressChangedEvent(eventId, DdcTenantIngressChangedEvent.SCHEMA_VERSION,
+                    ENV, step.code(), Long.toString(desired.revision()), now));
+        }
+        var nextEvidence = evidence("PROVISIONING");
+        if (!management.updateTask(task, PUBLISHING, nextEvidence, null, LocalDateTime.ofInstant(now, ZoneOffset.UTC))) {
+            throw DdcTenantIngressCatalogGate.conflict();
+        }
+        recordAccepted(task, RETRY_METHOD, started);
+        return task.setPlatformEvidence(nextEvidence);
+    }
+
+    private DdcPublishTaskBO verifyRecoveredCatalogContinuation(long owner, DdcPublishTaskBO observed, DdcPublishTaskBO recovered) {
+        var config = requireDocument(findDocument(true).orElseThrow(DdcTenantIngressCatalogGate::conflict), owner);
+        var task = tasks.findForUpdateByChangeId(observed.getChangeId()).orElseThrow(DdcTenantIngressCatalogGate::conflict);
+        var desired = previous(config);
+        requireCurrent(owner, config, task, desired, DdcTenantIngressCatalogGate.CONFLICT);
+        var steps = catalogContinuationSteps(owner, observed, task, desired);
+        if (!Objects.equals(task.getId(), recovered.getId()) || !task.getChangeId().equals(recovered.getChangeId())
+                || !Objects.equals(task.getAttemptCount(), recovered.getAttemptCount())
+                || steps.stream().anyMatch(DdcTenantIngressCatalogGate::pending)) {
+            throw DdcTenantIngressCatalogGate.conflict();
+        }
+        return task;
+    }
+
+    private List<DdcTenantIngressStepBO> catalogContinuationSteps(long owner, DdcPublishTaskBO observed, DdcPublishTaskBO task,
+            DdcTenantIngressDesiredBO desired) {
+        String profile = provisioningProperties.authorizationPolicyProfileDigest();
+        if (!List.of(PUBLISHING, "SUCCESS").contains(task.getStatus()) || !DdcTenantIngressCatalogGate.open(provisioningProperties, clock.instant())
+                || profile == null || !Objects.equals(task.getId(), observed.getId())
+                || !Objects.equals(task.getAttemptCount(), observed.getAttemptCount())
+                || !Objects.equals(task.getResourceChecksum(), observed.getResourceChecksum())) {
+            throw DdcTenantIngressCatalogGate.conflict();
+        }
+        var document = readAccepted(desired);
+        var intents = byIntentCode(management.lockIntents(ENV));
+        List<DdcTenantIngressStepBO> steps = new ArrayList<>();
+        for (var tenant : document.tenants()) {
+            if (!tenant.enabled() || !DdcTenantIngressCatalogGate.applies(provisioningProperties, tenant.code(), tenant.provisioning().mode())) continue;
+            var intent = intents.get(tenant.code());
+            if (intent == null || intent.identityTenantId() == null || intent.identityTenantId() <= 0 || intent.revoked()) {
+                throw DdcTenantIngressCatalogGate.conflict();
+            }
+            var command = commands.current(document, tenant, desired.changeId(), desired.revision(), intent.originChangeId());
+            if (!DdcTenantIngressCatalogGate.FULL_APPLICATIONS.equals(command.applications())) throw DdcTenantIngressCatalogGate.conflict();
+            String commandDigest = commands.digest(command);
+            var clients = management.step(desired.changeId(), tenant.code(), "CLIENTS").orElseThrow(DdcTenantIngressCatalogGate::conflict);
+            var gate = management.step(desired.changeId(), tenant.code(), DdcTenantIngressCatalogGate.STEP)
+                    .orElseThrow(DdcTenantIngressCatalogGate::conflict);
+            if (!"SUCCEEDED".equals(clients.state()) || !commandDigest.equals(clients.requestDigest())
+                    || !DdcTenantIngressCatalogGate.requestDigest(codec, commandDigest, provisioningProperties.catalogGateExpiresAt())
+                        .equals(gate.requestDigest())) throw DdcTenantIngressCatalogGate.conflict();
+            if (!DdcTenantIngressCatalogGate.pending(gate)) {
+                var release = DdcTenantIngressCatalogGate.readRelease(codec, gate, owner, desired.revision());
+                if (release.attempt() != desired.attempt() || !release.policyProfileDigest().equals(profile)) {
+                    throw DdcTenantIngressCatalogGate.conflict();
+                }
+            }
+            steps.add(gate);
+        }
+        if (steps.isEmpty() || steps.stream().anyMatch(DdcTenantIngressCatalogGate::pending)
+                    && !steps.stream().allMatch(DdcTenantIngressCatalogGate::pending)) {
+            throw DdcTenantIngressCatalogGate.conflict();
+        }
+        return List.copyOf(steps);
     }
 
     private DdcPublishTaskBO verifyRecoveredRetry(long owner, DdcPublishTaskBO observed, int attempt, DdcPublishTaskBO recovered) {
@@ -512,12 +618,16 @@ public class DdcTenantIngressPublicationService {
             String id = DdcTenantIngressChangedEvent.eventId(owner, task.getChangeId(), task.getAttemptCount(), entry.code());
             var event = new DdcTenantIngressChangedEvent(id, DdcTenantIngressChangedEvent.SCHEMA_VERSION,
                     document.environment(), entry.code(), Long.toString(task.getTargetVersion()), occurredAt);
-            String channel = DdcTenantIngressChangedEvent.CHANNEL;
-            outbox.enqueue(OutboxMessage.builder().messageId(id).idempotencyKey(id).channel(channel)
-                    .destination(event.environment() + "/" + event.bindingCode()).payload(event).contentType("application/json")
-                    .schemaVersion(Integer.toString(event.schemaVersion())).header("tenantId", Long.toString(owner))
-                    .header("eventType", channel).build());
+            enqueue(owner, event);
         }
+    }
+
+    private void enqueue(long owner, DdcTenantIngressChangedEvent event) {
+        String channel = DdcTenantIngressChangedEvent.CHANNEL;
+        outbox.enqueue(OutboxMessage.builder().messageId(event.eventId()).idempotencyKey(event.eventId()).channel(channel)
+                .destination(event.environment() + "/" + event.bindingCode()).payload(event).contentType("application/json")
+                .schemaVersion(Integer.toString(event.schemaVersion())).header("tenantId", Long.toString(owner))
+                .header("eventType", channel).build());
     }
 
     private <T> T transact(Supplier<T> action) {

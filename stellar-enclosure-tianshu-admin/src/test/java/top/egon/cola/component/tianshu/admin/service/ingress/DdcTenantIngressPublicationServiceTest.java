@@ -9,6 +9,9 @@ import jakarta.validation.Validation;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 import org.springframework.transaction.TransactionSystemException;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.transaction.support.TransactionCallback;
@@ -20,6 +23,8 @@ import top.egon.cola.component.outbox.api.TransactionalOutbox;
 import top.egon.cola.component.outbox.common.exception.OutboxValidationException;
 import top.egon.cola.component.tianshu.admin.common.DdcTenantIngressException;
 import top.egon.cola.component.tianshu.admin.config.DdcAdminProperties;
+import top.egon.cola.component.tianshu.admin.config.DdcTenantIngressProvisioningProperties;
+import top.egon.cola.component.tianshu.admin.config.DdcTenantIngressProvisioningProperties.EndpointBO;
 import top.egon.cola.component.tianshu.admin.config.DdcTenantIngressSchemaConfiguration;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcConfigItemBO;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcConfigVersionBO;
@@ -48,13 +53,16 @@ import top.egon.cola.component.tianshu.admin.service.publish.PublishFailureRecor
 import top.egon.cola.component.tianshu.format.DdcChecksum;
 import top.egon.cola.component.tianshu.format.DdcConfigCanonicalJson;
 import top.egon.cola.platform.tianquan.shoubing.starter.ingress.TenantIngressMaterialCodec;
+import top.egon.cola.platform.tianquan.shoubing.contract.ServiceTokenContext;
 
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -94,6 +102,8 @@ class DdcTenantIngressPublicationServiceTest {
     private static final JsonNodeFactory JSON = JsonNodeFactory.instance;
     private static final ObjectMapper MAPPER = new ObjectMapper().registerModule(new JavaTimeModule());
     private static final TenantIngressMaterialCodec CODEC = new TenantIngressMaterialCodec(MAPPER);
+    static final String PROFILE = "b7a9fb1978b0e44ff424a879c69cfb596dc726b41b54259532bcb0d0f800eadd";
+    private static final Instant GATE_EXPIRY = NOW.plusSeconds(600);
 
     @Test
     void reservedIngressTaskCannotEnterNativeDispatch() {
@@ -317,6 +327,174 @@ class DdcTenantIngressPublicationServiceTest {
     }
 
     @Test
+    void currentCatalogGateContinuesBothBindingsWithoutAdvancingAttempt() {
+        var f = catalogFixture(GATE_EXPIRY, PROFILE);
+
+        var resumed = f.service.retry("300", "caller");
+        var duplicate = f.service.retry("300", "caller");
+
+        assertThat(resumed.getStatus()).isEqualTo("PUBLISHING");
+        assertThat(resumed.getAttemptCount()).isEqualTo(1);
+        assertThat(duplicate.getAttemptCount()).isEqualTo(1);
+        assertThat(f.messages).extracting(OutboxMessage::destination).containsExactly("test/test1", "test/test2");
+        assertThat(f.messages).extracting(OutboxMessage::messageId).containsExactly(
+                DdcTenantIngressChangedEvent.catalogContinuationId(OWNER, "300", 2, 1, "test1"),
+                DdcTenantIngressChangedEvent.catalogContinuationId(OWNER, "300", 2, 1, "test2"));
+        verify(f.management, times(2)).completeStep(any(), any());
+        verify(f.management, never()).retryTask(any(), any());
+        verify(f.management, never()).changeDesiredState(any(), any(), org.mockito.ArgumentMatchers.anyInt());
+    }
+
+    @Test
+    void replayAfterRouteSuccessReturnsTheOriginalCatalogReleaseReceiptWithoutWrites() {
+        var f = catalogFixture(GATE_EXPIRY, PROFILE);
+        var released = f.service.retry("300", "caller");
+        var current = f.tasks.findByChangeId("300").orElseThrow();
+        current.setStatus("SUCCESS").setAckCount(2).setVersion(current.getVersion() + 1);
+        f.currentDesired(document(create("test1", true, DdcTenantIngressCatalogGate.FULL_APPLICATIONS),
+                create("test2", true, DdcTenantIngressCatalogGate.FULL_APPLICATIONS)), "300", "SUCCESS", 1);
+
+        var replay = f.service.retry("300", "caller");
+        assertThat(replay).usingRecursiveComparison().isEqualTo(released);
+        assertThat(current.getStatus()).isEqualTo("SUCCESS");
+        assertThat(current.getAckCount()).isEqualTo(2);
+        assertThat(f.messages).hasSize(2);
+        verify(f.management, times(2)).completeStep(any(), any());
+        verify(f.management, times(1)).updateTask(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void currentCatalogContinuesTheEnabledBindingWhenTheOtherPilotIsDisabled() {
+        var doc = document(create("test1", false, DdcTenantIngressCatalogGate.FULL_APPLICATIONS),
+                create("test2", true, DdcTenantIngressCatalogGate.FULL_APPLICATIONS));
+        var f = catalogFixture(doc, GATE_EXPIRY, PROFILE);
+
+        var released = f.service.retry("300", "caller");
+        var replay = f.service.retry("300", "caller");
+
+        assertThat(released.getAttemptCount()).isEqualTo(1);
+        assertThat(replay).usingRecursiveComparison().isEqualTo(released);
+        assertThat(f.messages).extracting(OutboxMessage::messageId)
+                .containsExactly(DdcTenantIngressChangedEvent.catalogContinuationId(OWNER, "300", 2, 1, "test2"));
+        verify(f.management, never()).step("300", "test1", "CATALOG_GATE");
+        verify(f.management, times(1)).completeStep(any(), any());
+    }
+
+    @Test
+    void expiredMismatchedAndUnconfiguredCatalogGatesCauseNoWrites() {
+        for (var f : List.of(catalogFixture(NOW, PROFILE), catalogFixture(GATE_EXPIRY.plusSeconds(1), PROFILE),
+                catalogFixture(GATE_EXPIRY, null))) {
+            assertThatThrownBy(() -> f.service.retry("300", "caller")).hasMessage("TENANT_INGRESS_CATALOG_GATE_CONFLICT");
+            verifyNoInteractions(f.outbox);
+            verify(f.management, never()).completeStep(any(), any());
+            verify(f.management, never()).updateTask(any(), any(), any(), any(), any());
+        }
+    }
+
+    @Test
+    void catalogContinuationWithUnknownCommitReadsBothDurableGateReceipts() {
+        var f = catalogFixture(GATE_EXPIRY, PROFILE);
+        f.uncertainTransaction = 2;
+        var committed = f.tasks.findByChangeId("300");
+        when(f.recovery.findCommitted("300")).thenReturn(committed);
+
+        assertThat(f.service.retry("300", "caller").getAttemptCount()).isEqualTo(1);
+        assertThat(f.messages).hasSize(2);
+        verify(f.recovery).findCommitted("300");
+        verify(f.management, times(2)).completeStep(any(), any());
+    }
+
+    @Test
+    void protectedCatalogPropertiesBindBothPhasesAndRejectAnIncompleteAllowlist() {
+        String prefix = DdcTenantIngressProvisioningProperties.PREFIX;
+        var source = new MapConfigurationPropertySource();
+        source.put(prefix + ".enabled", "true");
+        source.put(prefix + ".portal-environment", "ui");
+        source.put(prefix + ".permission-namespace", "default");
+        source.put(prefix + ".permission-environment", "test");
+        bindEndpoint(source, prefix + ".identity-endpoint", DdcTenantIngressProvisioningProperties.IDENTITY_EXECUTE);
+        bindEndpoint(source, prefix + ".authorization-endpoint", DdcTenantIngressProvisioningProperties.AUTHORIZATION_EXECUTE);
+        source.put(prefix + ".catalog-gated-bindings", "test1,test2");
+        source.put(prefix + ".catalog-gate-expires-at", GATE_EXPIRY.toString());
+        var binder = new Binder(source);
+        var type = Bindable.of(DdcTenantIngressProvisioningProperties.class);
+        var waiting = binder.bind(prefix, type).get();
+        assertThat(waiting.catalogGatedBindings()).containsExactlyInAnyOrder("test1", "test2");
+        assertThat(waiting.catalogGateExpiresAt()).isEqualTo(GATE_EXPIRY);
+        assertThat(waiting.authorizationPolicyProfileDigest()).isNull();
+        source.put(prefix + ".authorization-policy-profile-digest", PROFILE);
+        assertThat(binder.bind(prefix, type).get().authorizationPolicyProfileDigest()).isEqualTo(PROFILE);
+        source.put(prefix + ".catalog-gated-bindings", "test1");
+        assertThatThrownBy(() -> binder.bind(prefix, type)).hasRootCauseMessage("Invalid tenant ingress provisioning configuration");
+    }
+
+    private static void bindEndpoint(MapConfigurationPropertySource source, String prefix, String path) {
+        source.put(prefix + ".url", "https://owner.example.test:18443" + path);
+        source.put(prefix + ".registration-id", "owner-fixture");
+        source.put(prefix + ".app-id", "tianshu");
+        source.put(prefix + ".issuer", "https://idp.example.test/platform");
+        source.put(prefix + ".audience", "https://owner.example.test/api");
+        source.put(prefix + ".context", "PLATFORM");
+    }
+
+    private static Fixture catalogFixture(Instant configuredExpiry, String profile) {
+        var doc = document(create("test1", true, DdcTenantIngressCatalogGate.FULL_APPLICATIONS),
+                create("test2", true, DdcTenantIngressCatalogGate.FULL_APPLICATIONS));
+        return catalogFixture(doc, configuredExpiry, profile);
+    }
+
+    private static Fixture catalogFixture(DdcTenantIngressDocumentBO doc, Instant configuredExpiry, String profile) {
+        var f = new Fixture(doc, gateProperties(Set.of("test1", "test2"), configuredExpiry, profile));
+        f.currentDesired(doc, "300", "PUBLISHING", 1);
+        var waiting = task("300", "PUBLISHING", 1);
+        ((ObjectNode) waiting.getPlatformEvidence()).put("phase", "WAITING_CATALOG");
+        when(f.tasks.findByChangeId("300")).thenReturn(Optional.of(waiting));
+        when(f.tasks.findForUpdateByChangeId("300")).thenReturn(Optional.of(waiting));
+        var commands = new DdcTenantIngressProvisionCommandFactory(MAPPER);
+        var steps = new HashMap<String, DdcTenantIngressStepBO>();
+        var intents = new ArrayList<DdcTenantIngressIntentBO>();
+        for (int index = 0; index < doc.tenants().size(); index++) {
+            var tenant = doc.tenants().get(index);
+            var command = commands.current(doc, tenant, "300", 2, "300");
+            String digest = commands.digest(command);
+            intents.add(new DdcTenantIngressIntentBO(index + 1L, ENV, command.bindingCode(), command.host(), command.authHost(),
+                    command.mode(), null, command.initialAdminSubject(), 201L + index, "300", 2, digest,
+                    commands.canonical(command), 1, false, 0));
+            if (!tenant.enabled()) continue;
+            var clients = new DdcTenantIngressStepBO(3 + index, "300", tenant.code(), "CLIENTS", digest, "SUCCEEDED", "{}", null, 1);
+            when(f.management.step("300", tenant.code(), "CLIENTS")).thenReturn(Optional.of(clients));
+            var gate = new DdcTenantIngressStepBO(5 + index, "300", tenant.code(), "CATALOG_GATE",
+                    DdcTenantIngressCatalogGate.requestDigest(CODEC, digest, GATE_EXPIRY), "PENDING", null, null, 0);
+            steps.put(gate.code(), gate);
+            when(f.management.step("300", tenant.code(), "CATALOG_GATE")).thenAnswer(call -> Optional.of(steps.get(tenant.code())));
+        }
+        when(f.management.lockIntents(ENV)).thenReturn(intents);
+        when(f.management.completeStep(any(), any())).thenAnswer(call -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
+            DdcTenantIngressStepBO step = call.getArgument(0);
+            var completed = new DdcTenantIngressStepBO(step.id(), step.changeId(), step.code(), step.step(), step.requestDigest(),
+                    "SUCCEEDED", call.getArgument(1), null, step.version() + 1);
+            steps.put(step.code(), completed);
+            return completed;
+        });
+        when(f.management.updateTask(eq(waiting), eq("PUBLISHING"), any(), isNull(), any())).thenReturn(true);
+        return f;
+    }
+
+    static DdcTenantIngressProvisioningProperties gateProperties(Set<String> codes, Instant expiry, String digest) {
+        return new DdcTenantIngressProvisioningProperties(true,
+                gateEndpoint(DdcTenantIngressProvisioningProperties.IDENTITY_EXECUTE),
+                gateEndpoint(DdcTenantIngressProvisioningProperties.AUTHORIZATION_EXECUTE), "ui", "default", "test", Map.of(),
+                codes, expiry, digest);
+    }
+
+    private static EndpointBO gateEndpoint(String path) {
+        return new EndpointBO(URI.create("https://owner.example.test" + path), "owner-fixture", "tianshu",
+                URI.create("https://identity.example.test/platform"), URI.create("https://owner.example.test/api"),
+                ServiceTokenContext.PLATFORM, null);
+    }
+
+    @Test
     void committedReplayChecksCurrentHeadDigestAndTimeoutWithoutRepublishing() {
         var doc = document(adopt("alpha", "201", true));
         var f = new Fixture(doc);
@@ -491,10 +669,15 @@ class DdcTenantIngressPublicationServiceTest {
         private final DdcTenantIngressPublicationService service;
 
         Fixture(DdcTenantIngressDocumentBO offered) {
+            this(offered, new DdcTenantIngressProvisioningProperties(false, null, null, null, null, null, Map.of()));
+        }
+
+        Fixture(DdcTenantIngressDocumentBO offered, DdcTenantIngressProvisioningProperties properties) {
             var beans = new StaticListableBeanFactory(Map.of("owner", ownerClient));
             service = new DdcTenantIngressPublicationService(access, items, versions, tasks, management, parser, materials, CODEC,
                     new DdcTenantIngressProvisionCommandFactory(MAPPER), beans.getBeanProvider(DdcTenantIngressProvisioningClient.class),
-                    outbox, mock(OperationLogRecorder.class), recovery, new DdcAdminProperties(), transaction, Clock.fixed(NOW, ZoneOffset.UTC));
+                    outbox, mock(OperationLogRecorder.class), recovery, new DdcAdminProperties(), transaction, Clock.fixed(NOW, ZoneOffset.UTC),
+                    properties);
             when(access.requireControlOwner(any())).thenReturn(new DdcTenantContextDTO(OWNER, "identity-owner", "verified"));
             when(parser.parse(BODY)).thenReturn(offered);
             when(transaction.execute(any())).thenAnswer(call -> {

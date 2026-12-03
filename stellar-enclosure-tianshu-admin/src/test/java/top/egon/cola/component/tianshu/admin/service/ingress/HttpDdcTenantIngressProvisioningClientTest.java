@@ -1,6 +1,7 @@
 package top.egon.cola.component.tianshu.admin.service.ingress;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpsConfigurator;
 import com.sun.net.httpserver.HttpsServer;
 import java.net.InetSocketAddress;
@@ -45,6 +46,7 @@ import static top.egon.cola.component.tianshu.admin.service.ingress.DdcTenantIng
 
 class HttpDdcTenantIngressProvisioningClientTest {
     private static final String TEST_TOKEN = "test-service-token-secret-canary";
+    private static final String POLICY_PROFILE = "b7a9fb1978b0e44ff424a879c69cfb596dc726b41b54259532bcb0d0f800eadd";
     @TempDir Path temporary;
 
     private final IdpServiceOAuth2Client oauth = mock(IdpServiceOAuth2Client.class);
@@ -113,6 +115,56 @@ class HttpDdcTenantIngressProvisioningClientTest {
     }
 
     @Test
+    void requiresExactV2ApplicationOutcomesAndPreservesTheIdentityCommandDigest() throws Exception {
+        var tenant = tenant("Tenant", true, "create", DdcTenantIngressCatalogGate.FULL_APPLICATIONS);
+        var command = commands.current(document(tenant), tenant, "101", 1L, null);
+        var good = authorization(command, "PROVISIONED")
+                .put("policyProfileVersion", 2).put("policyProfileDigest", POLICY_PROFILE);
+        var applications = good.putArray("applicationResults");
+        applications.addObject().put("application", "portal").put("decision", "SKIP_DEFAULT_ROLE");
+        applications.addObject().put("application", "tianquan-jianshen").put("decision", "SKIP_DEFAULT_ROLE");
+        applications.addObject().put("application", "tianshu").put("decision", "INITIALIZED");
+        applications.addObject().put("application", "yuheng").put("decision", "ALREADY_INITIALIZED");
+
+        try (TlsFixture server = new TlsFixture(temporary);
+             var transport = client(server, Duration.ofSeconds(5))) {
+            token();
+            server.response.set(new ResponseVO(200, good.toString(), false));
+            String stored = transport.executeAuthorization(command, ID, ADMIN, POLICY_PROFILE);
+            receipts.readAuthorization(stored, command, ID, POLICY_PROFILE);
+            assertThatThrownBy(() -> receipts.readAuthorization(" " + stored, command, ID, POLICY_PROFILE))
+                    .isInstanceOf(DdcTenantIngressException.class);
+            var request = server.requests.getFirst().body();
+            assertThat(request.properties()).hasSize(11);
+            assertThat(request.path("policyProfileVersion").intValue()).isEqualTo(2);
+            assertThat(request.path("policyProfileDigest").asText()).isEqualTo(POLICY_PROFILE);
+            assertThat(request.path("requestDigest").asText()).isEqualTo(command.requestDigest());
+            server.response.set(new ResponseVO(200, identity(command, "IDENTITY").toString(), false));
+            transport.executeIdentity(command, "IDENTITY");
+            var identity = server.requests.getLast().body();
+            assertThat(identity.has("policyProfileVersion")).isFalse();
+            assertThat(identity.has("policyProfileDigest")).isFalse();
+            assertThat(identity.path("requestDigest")).isEqualTo(request.path("requestDigest"));
+
+            var wrongDecision = good.deepCopy();
+            ((ObjectNode) wrongDecision.path("applicationResults").get(0)).put("decision", "INITIALIZED");
+            var wrongOrder = good.deepCopy();
+            ((com.fasterxml.jackson.databind.node.ArrayNode) wrongOrder.path("applicationResults")).insert(0,
+                    wrongOrder.path("applicationResults").get(1).deepCopy()).remove(2);
+            for (var bad : List.of(authorization(command, "PROVISIONED"), good.deepCopy().put("policyProfileVersion", "2"),
+                    good.deepCopy().put("policyProfileDigest", "f".repeat(64)), good.deepCopy().put("outcome", "PRESERVED"),
+                    wrongDecision, wrongOrder)) {
+                server.response.set(new ResponseVO(200, bad.toString(), false));
+                assertThatThrownBy(() -> transport.executeAuthorization(command, ID, ADMIN, POLICY_PROFILE))
+                        .isInstanceOf(DdcTenantIngressException.class);
+            }
+            server.response.set(new ResponseVO(200, good.toString(), false));
+            assertThatThrownBy(() -> transport.executeAuthorization(command, ID, ADMIN))
+                    .isInstanceOf(DdcTenantIngressException.class);
+        }
+    }
+
+    @Test
     void rejectsAmbientSqlTransactionAndTimesOutAStalledBody() throws Exception {
         var command = command("create");
         try (TlsFixture server = new TlsFixture(temporary);
@@ -149,7 +201,7 @@ class HttpDdcTenantIngressProvisioningClientTest {
         return commands.current(document(tenant), tenant, "101", 1L, null);
     }
 
-    private static JsonNode authorization(DdcTenantIngressProvisionCommandBO command, String outcome) {
+    private static ObjectNode authorization(DdcTenantIngressProvisionCommandBO command, String outcome) {
         var json = MAPPER.createObjectNode().put("outcome", outcome).put("step", "AUTHORIZATION")
                 .put("changeId", command.changeId()).put("bindingCode", command.bindingCode())
                 .put("desiredRevision", command.desiredRevision()).put("requestDigest", command.requestDigest())

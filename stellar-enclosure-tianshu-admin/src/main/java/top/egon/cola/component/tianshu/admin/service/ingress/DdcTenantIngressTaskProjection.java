@@ -58,8 +58,10 @@ public class DdcTenantIngressTaskProjection {
                 var failed = own.stream().filter(row -> "FAILED".equals(row.state())).findFirst().orElse(null);
                 boolean prepared = own.stream().anyMatch(row -> "READY".equals(row.step()) && "SUCCEEDED".equals(row.state()));
                 boolean disabled = own.stream().anyMatch(row -> "DISABLED_LOCAL".equals(row.step()) && "SUCCEEDED".equals(row.state()));
+                boolean waitingCatalog = own.stream().anyMatch(DdcTenantIngressCatalogGate::pending);
                 String reason = failed != null ? safeCode(failed.errorCode()) : prepared ? "TENANT_INGRESS_AWAITING_ROUTE_PROBE"
-                        : disabled ? "TENANT_INGRESS_AWAITING_ROUTE_WITHDRAWAL" : "TENANT_INGRESS_PROVISIONING";
+                        : disabled ? "TENANT_INGRESS_AWAITING_ROUTE_WITHDRAWAL"
+                        : waitingCatalog ? DdcTenantIngressCatalogGate.WAITING_REASON : "TENANT_INGRESS_PROVISIONING";
                 return TargetResult.builder().targetBindingId(tenant.code()).targetRevision(Long.toString(desired.revision()))
                         .desiredRevision(Long.toString(desired.revision())).platformState(failed != null ? "PARTIAL_FAILURE" : "PENDING")
                         .rolloutState("UNKNOWN").processState(failed != null ? "PARTIAL_FAILURE" : "PENDING")
@@ -69,6 +71,9 @@ public class DdcTenantIngressTaskProjection {
             String state = failed ? "PARTIAL_FAILURE" : currentSuccess ? "APPLIED" : "PENDING";
             String reason = targets.stream().filter(target -> !failed || "PARTIAL_FAILURE".equals(target.getPlatformState()))
                     .map(TargetResult::getReasonCode).findFirst().orElse("TENANT_INGRESS_PROVISIONING");
+            if (!failed && targets.stream().anyMatch(target -> DdcTenantIngressCatalogGate.WAITING_REASON.equals(target.getReasonCode()))) {
+                reason = DdcTenantIngressCatalogGate.WAITING_REASON;
+            }
             result.setHistoryOnly(false).setTargets(targets).setDesiredRevision(Long.toString(desired.revision()))
                     .setPlatformState(state).setRolloutState(routeGate ? state : "UNKNOWN")
                     .setProcessState("FAILED".equals(task.getStatus()) ? "PARTIAL_FAILURE" : state)

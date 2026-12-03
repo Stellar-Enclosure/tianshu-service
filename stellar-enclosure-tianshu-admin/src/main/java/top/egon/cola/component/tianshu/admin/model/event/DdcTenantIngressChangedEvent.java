@@ -28,4 +28,9 @@ public record DdcTenantIngressChangedEvent(
         String identity = CHANNEL + "/" + ownerDataTenantId + "/" + changeId + "/" + attempt + "/" + code;
         return UUID.nameUUIDFromBytes(identity.getBytes(StandardCharsets.UTF_8)).toString();
     }
+
+    public static String catalogContinuationId(long ownerDataTenantId, String changeId, long revision, int attempt, String code) {
+        String identity = eventId(ownerDataTenantId, changeId, attempt, code) + "/catalog-continuation/" + revision;
+        return UUID.nameUUIDFromBytes(identity.getBytes(StandardCharsets.UTF_8)).toString();
+    }
 }

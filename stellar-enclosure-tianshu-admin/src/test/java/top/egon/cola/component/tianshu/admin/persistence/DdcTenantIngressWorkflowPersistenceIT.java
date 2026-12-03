@@ -12,6 +12,7 @@ import org.mybatis.spring.annotation.MapperScan;
 import org.postgresql.ds.PGSimpleDataSource;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceTransactionManagerAutoConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -45,8 +46,6 @@ import top.egon.cola.component.tianshu.admin.config.DdcOutboxConfiguration;
 import top.egon.cola.component.tianshu.admin.config.DdcTenantIngressConfiguration;
 import top.egon.cola.component.tianshu.admin.config.DdcTenantIngressProperties;
 import top.egon.cola.component.tianshu.admin.config.DdcTenantIngressProvisioningProperties;
-import top.egon.cola.component.tianshu.admin.config.DdcTenantIngressProvisioningProperties.EndpointBO;
-import top.egon.cola.component.tianshu.admin.config.DdcTenantIngressProvisioningProperties.WorkbenchBO;
 import top.egon.cola.component.tianshu.admin.config.DdcTenantIngressRoutePublicationConfiguration;
 import top.egon.cola.component.tianshu.admin.config.DdcTenantIngressSchemaConfiguration;
 import top.egon.cola.component.tianshu.admin.dao.DdcConfigItemMapper;
@@ -72,6 +71,8 @@ import top.egon.cola.component.tianshu.admin.repository.impl.DdcConfigItemReposi
 import top.egon.cola.component.tianshu.admin.repository.impl.DdcConfigVersionRepositoryImpl;
 import top.egon.cola.component.tianshu.admin.repository.impl.DdcNamespaceEnvAppBindingRepositoryImpl;
 import top.egon.cola.component.tianshu.admin.repository.impl.DdcPublishTaskRepositoryImpl;
+import top.egon.cola.component.tianshu.admin.repository.DdcPublishTaskRepository;
+import top.egon.cola.component.tianshu.admin.model.vo.DdcPublishTaskResult;
 import top.egon.cola.component.tianshu.admin.repository.impl.DdcTenantIngressManagementRepositoryImpl;
 import top.egon.cola.component.tianshu.admin.repository.impl.DdcTenantIngressSnapshotRepositoryImpl;
 import top.egon.cola.component.tianshu.admin.security.ingress.DdcTenantIngressAccessPolicy;
@@ -90,6 +91,7 @@ import top.egon.cola.component.tianshu.admin.service.ingress.DdcTenantIngressOwn
 import top.egon.cola.component.tianshu.admin.service.ingress.DdcTenantIngressProvisionCommandFactory;
 import top.egon.cola.component.tianshu.admin.service.ingress.DdcTenantIngressProvisioningClient;
 import top.egon.cola.component.tianshu.admin.service.ingress.DdcTenantIngressProvisioningService;
+import top.egon.cola.component.tianshu.admin.service.ingress.DdcTenantIngressTaskProjection;
 import top.egon.cola.component.tianshu.admin.service.ingress.DdcTenantIngressPublicationService;
 import top.egon.cola.component.tianshu.admin.service.ingress.DdcTenantIngressRoutePublicationService;
 import top.egon.cola.component.tianshu.admin.service.ingress.DdcTenantIngressRoutePublicationTest;
@@ -101,7 +103,6 @@ import top.egon.cola.platform.tianquan.jianshen.starter.security.Rbac3Authentica
 import top.egon.cola.platform.tianquan.jianshen.starter.security.Rbac3UserDetails;
 import top.egon.cola.platform.tianquan.shoubing.contract.AuthenticationContext;
 import top.egon.cola.platform.tianquan.shoubing.contract.IdentityPrincipal;
-import top.egon.cola.platform.tianquan.shoubing.contract.ServiceTokenContext;
 import top.egon.cola.platform.tianquan.shoubing.starter.ingress.TenantIngressMaterialCodec;
 import top.egon.cola.platform.tianquan.shoubing.starter.ingress.dto.TenantIngressSnapshotKnownDTO;
 import top.egon.cola.platform.tianquan.shoubing.starter.ingress.dto.TenantIngressSnapshotLeaseRequestDTO;
@@ -109,7 +110,6 @@ import top.egon.cola.platform.tianquan.shoubing.starter.ingress.dto.TenantIngres
 import top.egon.cola.platform.tianquan.shoubing.starter.ingress.TenantIngressSnapshotStateEnum;
 
 import java.io.IOException;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -119,6 +119,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -156,6 +157,8 @@ class DdcTenantIngressWorkflowPersistenceIT {
     private static final ObjectMapper JSON = new ObjectMapper().findAndRegisterModules();
     private static final TenantIngressMaterialCodec CODEC = new TenantIngressMaterialCodec(JSON);
     private static final Instant OCCURRED = Instant.parse("2026-12-02T10:00:00Z");
+    private static final String POLICY_PROFILE = "b7a9fb1978b0e44ff424a879c69cfb596dc726b41b54259532bcb0d0f800eadd";
+    private static final List<String> CATALOG_APPS = List.of("portal", "tianquan-jianshen", "tianshu", "yuheng");
     private static final Clock CLOCK = Clock.fixed(OCCURRED, ZoneOffset.UTC);
     private static final DdcTenantContextDTO USER = new DdcTenantContextDTO(DATA_TENANT, OWNER, "user:" + OPERATOR);
     private static final DdcTenantContextDTO FOREIGN = new DdcTenantContextDTO(FOREIGN_TENANT, "4202", "user:fixture-foreign");
@@ -233,6 +236,108 @@ class DdcTenantIngressWorkflowPersistenceIT {
             assertThat(event.headers()).containsEntry("tenantId", Long.toString(DATA_TENANT)).containsEntry("eventType", CHANNEL);
             assertThat(read(event.payload())).isEqualTo(JSON.valueToTree(new DdcTenantIngressChangedEvent(
                     event.messageId(), 1, ENV, "alpha", "2", OCCURRED)));
+        });
+    }
+
+    @Test
+    void catalogReleaseEnqueuesBothCodesAtomicallyAndRejectsOriginalEvents() throws Exception {
+        withWorkflow(true, flow -> {
+            String change = "504";
+            flow.publish(change, 1, new TenantInputBO("test1", "Test 1", true, CATALOG_APPS),
+                    new TenantInputBO("test2", "Test 2", true, CATALOG_APPS));
+            flow.deliver(change, 1, "test1");
+            assertThat(flow.taskState(change)).isEqualTo("PUBLISHING");
+            var incomplete = flow.rows();
+            assertThatThrownBy(() -> flow.asOperator(PERMISSIONS, () -> flow.publication().retry(change, USER.actor())))
+                    .isInstanceOfSatisfying(DdcTenantIngressException.class, failure -> assertThat(failure.status()).isEqualTo(409));
+            assertThat(flow.rows()).isEqualTo(incomplete);
+            flow.deliver(change, 1, "test2");
+            assertThat(flow.taskState(change)).isEqualTo("PUBLISHING");
+            assertThat(flow.desired(change)).isEqualTo("PUBLISHING");
+            assertThat(flow.db.queryForObject("SELECT platform_evidence->>'phase' FROM public.ddc_publish_task_t0 WHERE change_id=?",
+                    String.class, change)).isEqualTo("WAITING_CATALOG");
+            var projection = flow.asOperator(PERMISSIONS, () -> {
+                var task = flow.context.getBean(DdcPublishTaskRepository.class).findByChangeId(change).orElseThrow();
+                return flow.context.getBean(DdcTenantIngressTaskProjection.class).project(task, USER, new DdcPublishTaskResult());
+            });
+            assertThat(projection.getReasonCode()).isEqualTo("TENANT_INGRESS_WAITING_CATALOG");
+            assertThat(projection.getTargets()).extracting(DdcPublishTaskResult.TargetResult::getReasonCode)
+                    .containsExactly("TENANT_INGRESS_WAITING_CATALOG", "TENANT_INGRESS_WAITING_CATALOG");
+            assertThat(flow.number("SELECT count(*) FROM public.ddc_tenant_ingress_step_t0 WHERE step='CATALOG_GATE' AND state='PENDING'"))
+                    .isEqualTo(2);
+            assertThat(flow.owner.executed()).extracting(OwnerCallBO::action).containsExactly("IDENTITY", "CLIENTS", "IDENTITY", "CLIENTS");
+            assertThat(flow.snapshotState("test1", 2)).isNull();
+            assertThat(flow.snapshotState("test2", 2)).isNull();
+            var waiting = flow.rows();
+            assertThatThrownBy(() -> flow.asOperator(Set.of(DdcPermissionCodes.TENANT_INGRESS_READ),
+                    () -> flow.publication().retry(change, USER.actor())))
+                    .isInstanceOf(DdcTenantIngressAccessPolicy.Forbidden.class);
+            assertThat(flow.rows()).isEqualTo(waiting);
+
+            String first = DdcTenantIngressChangedEvent.catalogContinuationId(DATA_TENANT, change, 2, 1, "test1");
+            String second = DdcTenantIngressChangedEvent.catalogContinuationId(DATA_TENANT, change, 2, 1, "test2");
+            flow.withRejectedOutboxMessage(second, () -> {
+                assertThatThrownBy(() -> flow.asOperator(PERMISSIONS, () -> flow.publication().retry(change, USER.actor())))
+                        .isInstanceOfSatisfying(DdcTenantIngressException.class, failure -> assertThat(failure.status()).isEqualTo(503));
+                assertThat(flow.rows()).isEqualTo(waiting);
+            });
+            var receipt = flow.asOperator(PERMISSIONS, () -> flow.publication().retry(change, USER.actor()));
+            assertThat(receipt.getChangeId()).isEqualTo(change);
+            assertThat(receipt.getAttemptCount()).isEqualTo(1);
+            assertThat(receipt.getStatus()).isEqualTo("PUBLISHING");
+            assertThat(flow.publishedRevision()).isEqualTo(2);
+            assertThat(flow.number("SELECT count(*) FROM public.ddc_tenant_ingress_step_t0 WHERE step='CATALOG_GATE' AND state='SUCCEEDED'"))
+                    .isEqualTo(2);
+            assertThat(flow.ingressEvents()).isEqualTo(4);
+            var released = flow.rows();
+            flow.asOperator(PERMISSIONS, () -> flow.publication().retry(change, USER.actor()));
+            flow.deliver(change, 1, "test1");
+            flow.deliver(change, 1, "test2");
+            assertThat(flow.rows()).isEqualTo(released);
+            assertThat(flow.tryDeliver(flow.event(first)).kind()).isEqualTo(DeliveryResult.Kind.SUCCESS);
+            assertThat(flow.tryDeliver(flow.event(second)).kind()).isEqualTo(DeliveryResult.Kind.SUCCESS);
+            assertThat(flow.snapshotState("test1", 2)).isEqualTo("PREPARED");
+            assertThat(flow.snapshotState("test2", 2)).isEqualTo("PREPARED");
+            assertThat(flow.owner.executed()).extracting(OwnerCallBO::action)
+                    .containsExactly("IDENTITY", "CLIENTS", "IDENTITY", "CLIENTS", "AUTHORIZATION", "AUTHORIZATION");
+        });
+    }
+
+    @Test
+    void disablingOneCatalogPilotLeavesOnlyTheOtherEligibleToContinue() throws Exception {
+        withWorkflow(true, flow -> {
+            var test1 = new TenantInputBO("test1", "Test 1", true, CATALOG_APPS);
+            var test2 = new TenantInputBO("test2", "Test 2", true, CATALOG_APPS);
+            flow.publish("505", 1, test1, test2);
+            flow.deliver("505", 1, "test1");
+            flow.deliver("505", 1, "test2");
+            flow.asOperator(PERMISSIONS, () -> flow.publication().retry("505", USER.actor()));
+            for (String code : List.of("test1", "test2")) {
+                String continuation = DdcTenantIngressChangedEvent.catalogContinuationId(DATA_TENANT, "505", 2, 1, code);
+                assertThat(flow.tryDeliver(flow.event(continuation)).kind()).isEqualTo(DeliveryResult.Kind.SUCCESS);
+                assertThat(flow.snapshotState(code, 2)).isEqualTo("PREPARED");
+            }
+            long test1Fence = flow.fence("test1");
+            long test2Identity = flow.identity("test2");
+            flow.publish("506", 2, new TenantInputBO("test1", "Test 1", false, CATALOG_APPS), test2);
+            flow.deliver("506", 1, "test1");
+            flow.deliver("506", 1, "test2");
+            assertThat(flow.fence("test1")).isGreaterThan(test1Fence);
+            assertThat(flow.number("SELECT count(*) FROM public.ddc_tenant_ingress_step_t0 WHERE change_id='506' "
+                    + "AND code='test1' AND step='DISABLED_LOCAL' AND state='SUCCEEDED'")).isOne();
+            assertThat(flow.number("SELECT count(*) FROM public.ddc_tenant_ingress_step_t0 WHERE change_id='506' "
+                    + "AND code='test2' AND step='CATALOG_GATE' AND state='PENDING'")).isOne();
+            int originalEvents = flow.ingressEvents();
+            var released = flow.asOperator(PERMISSIONS, () -> flow.publication().retry("506", USER.actor()));
+            assertThat(released.getAttemptCount()).isOne();
+            assertThat(flow.ingressEvents()).isEqualTo(originalEvents + 1);
+            String continuation = DdcTenantIngressChangedEvent.catalogContinuationId(DATA_TENANT, "506", 3, 1, "test2");
+            assertThat(flow.tryDeliver(flow.event(continuation)).kind()).isEqualTo(DeliveryResult.Kind.SUCCESS);
+            assertThat(flow.snapshotState("test1", 3)).isNull();
+            assertThat(flow.snapshotState("test2", 3)).isEqualTo("PREPARED");
+            assertThat(flow.identity("test2")).isEqualTo(test2Identity);
+            assertThat(flow.owner.executed().stream().filter(call -> "506".equals(call.command().changeId())))
+                    .extracting(call -> call.command().bindingCode()).containsOnly("test2");
         });
     }
 
@@ -649,6 +754,10 @@ class DdcTenantIngressWorkflowPersistenceIT {
     }
 
     private void withWorkflow(Consumer<WorkflowFixture> assertion) throws Exception {
+        withWorkflow(false, assertion);
+    }
+
+    private void withWorkflow(boolean catalog, Consumer<WorkflowFixture> assertion) throws Exception {
         try (var database = isolatedDatabase()) {
             String yaml = persistenceYaml();
             initializeSchema(database, yaml);
@@ -656,14 +765,14 @@ class DdcTenantIngressWorkflowPersistenceIT {
             seedConfig(jdbc, DATA_TENANT, CONFIG_ID, CONFIG_PUBLIC_ID, ENV, "application.yml");
             SnowflakeIdGenerator.initialize(0L, Duration.ofMillis(5));
             var owner = new OwnerFixture();
-            runner(database, yaml, owner).run(context -> {
+            runner(database, yaml, owner, catalog).run(context -> {
                 assertThat(context).hasNotFailed();
                 assertion.accept(new WorkflowFixture(context, jdbc, owner));
             });
         }
     }
 
-    private ApplicationContextRunner runner(DatabaseFixture database, String yaml, OwnerFixture owner) {
+    private ApplicationContextRunner runner(DatabaseFixture database, String yaml, OwnerFixture owner, boolean catalog) {
         return new ApplicationContextRunner().withInitializer(context -> {
                     try {
                         new YamlPropertySourceLoader().load("tianshu-workflow-persistence",
@@ -689,7 +798,7 @@ class DdcTenantIngressWorkflowPersistenceIT {
                         DdcTenantIngressDesiredConverterImpl.class, DdcTenantIngressStepConverterImpl.class,
                         DdcTenantIngressSnapshotRepositoryImpl.class, DdcTenantIngressLeaseService.class,
                         DdcTenantIngressDocumentValidator.class, DdcTenantIngressAcceptedMaterialReader.class,
-                        DdcTenantIngressPublicationService.class, DdcTenantIngressProvisioningService.class,
+                        DdcTenantIngressPublicationService.class, DdcTenantIngressProvisioningService.class, DdcTenantIngressTaskProjection.class,
                         DdcTenantIngressRoutePublicationConfiguration.class, DdcTenantIngressRoutePublicationService.class,
                         DdcTenantIngressGateEvidenceValidator.class,
                         DdcTenantIngressDeliveryHandler.class, DdcConfigService.class, DdcConfigManifestFactory.class,
@@ -713,8 +822,33 @@ class DdcTenantIngressWorkflowPersistenceIT {
                         "egon.cola.component.mybatis-plus.operation-log.enabled=true",
                         "egon.cola.component.mybatis-plus.operation-log.write-mode=OUTBOX",
                         "egon.cola.component.mybatis-plus.operation-log.source-service=tianshu-admin",
-                        DdcTenantIngressProperties.ON + "=true",
-                        DdcTenantIngressProvisioningProperties.PREFIX + ".enabled=true");
+                        DdcTenantIngressProperties.ON + "=true")
+                .withPropertyValues(provisioningSettings(catalog));
+    }
+
+    private static String[] provisioningSettings(boolean catalog) {
+        String prefix = DdcTenantIngressProvisioningProperties.PREFIX;
+        var properties = new ArrayList<>(List.of(prefix + ".enabled=true", prefix + ".portal-environment=fixture-ui",
+                prefix + ".permission-namespace=fixture-permissions", prefix + ".permission-environment=" + ENV));
+        for (var endpoint : Map.of("identity-endpoint", DdcTenantIngressProvisioningProperties.IDENTITY_EXECUTE,
+                "authorization-endpoint", DdcTenantIngressProvisioningProperties.AUTHORIZATION_EXECUTE).entrySet()) {
+            String path = prefix + "." + endpoint.getKey();
+            properties.addAll(List.of(path + ".url=https://owner.example.test" + endpoint.getValue(),
+                    path + ".registration-id=owner-fixture", path + ".app-id=tianshu",
+                    path + ".issuer=https://identity.example.test/platform", path + ".audience=https://owner.example.test/api",
+                    path + ".context=PLATFORM"));
+        }
+        for (String app : catalog ? CATALOG_APPS.subList(1, CATALOG_APPS.size()) : List.of("tianshu")) {
+            String workbench = prefix + ".workbenches." + app;
+            properties.addAll(List.of(workbench + ".display-name=" + app, workbench + ".version=1.0",
+                    workbench + ".contract-version=workbench-1", workbench + ".compatible-host-range=>=1.0 <2.0"));
+        }
+        if (catalog) {
+            properties.addAll(List.of(prefix + ".catalog-gated-bindings=test1,test2",
+                    prefix + ".catalog-gate-expires-at=" + OCCURRED.plusSeconds(600),
+                    prefix + ".authorization-policy-profile-digest=" + POLICY_PROFILE));
+        }
+        return properties.toArray(String[]::new);
     }
 
     private void initializeSchema(DatabaseFixture database, String yaml) throws Exception {
@@ -866,6 +1000,7 @@ class DdcTenantIngressWorkflowPersistenceIT {
 
     @Configuration(proxyBeanMethods = false)
     @MapperScan(basePackageClasses = DdcConfigItemMapper.class, lazyInitialization = "true")
+    @EnableConfigurationProperties(DdcTenantIngressProvisioningProperties.class)
     static class WorkflowConfiguration extends DdcOutboxConfiguration {
         @Override
         @Bean({"ddcPublishClock", "egonColaMybatisPlusClock"})
@@ -884,19 +1019,9 @@ class DdcTenantIngressWorkflowPersistenceIT {
         }
 
         @Bean("ddcTenantIngressMaterialFactory")
-        DdcTenantIngressMaterialFactory materials(@Qualifier("ddcTenantIngressOwnerReceiptCodec") DdcTenantIngressOwnerReceiptCodec receipts) {
-            var properties = new DdcTenantIngressProvisioningProperties(true,
-                    endpoint(DdcTenantIngressProvisioningProperties.IDENTITY_EXECUTE),
-                    endpoint(DdcTenantIngressProvisioningProperties.AUTHORIZATION_EXECUTE),
-                    "fixture-ui", "fixture-permissions", ENV,
-                    Map.of("tianshu", new WorkbenchBO("Tianshu", "1.0", "workbench-1", ">=1.0 <2.0", List.of())));
+        DdcTenantIngressMaterialFactory materials(@Qualifier("ddcTenantIngressOwnerReceiptCodec") DdcTenantIngressOwnerReceiptCodec receipts,
+                DdcTenantIngressProvisioningProperties properties) {
             return new DdcTenantIngressMaterialFactory(properties, JSON, receipts);
-        }
-
-        private static EndpointBO endpoint(String path) {
-            return new EndpointBO(URI.create("https://owner.example.test" + path), "owner-fixture", "tianshu",
-                    URI.create("https://identity.example.test/platform"), URI.create("https://owner.example.test/api"),
-                    ServiceTokenContext.PLATFORM, null);
         }
 
         @Bean("ddcTenantIngressTransactionTemplate")
@@ -975,6 +1100,11 @@ class DdcTenantIngressWorkflowPersistenceIT {
 
         @Override
         public String executeAuthorization(DdcTenantIngressProvisionCommandBO command, String tenantId, String subject) {
+            return executeAuthorization(command, tenantId, subject, null);
+        }
+
+        @Override
+        public String executeAuthorization(DdcTenantIngressProvisionCommandBO command, String tenantId, String subject, String profileDigest) {
             record("AUTHORIZATION", command);
             assertThat(tenantId).isEqualTo(ids.get(command.bindingCode()));
             assertThat(subject).isEqualTo(command.initialAdminSubject());
@@ -986,6 +1116,13 @@ class DdcTenantIngressWorkflowPersistenceIT {
                     .put("desiredRevision", command.desiredRevision()).put("requestDigest", command.requestDigest())
                     .put("environment", command.environment()).put("identityTenantId", tenantId);
             command.applications().forEach(result.putArray("applications")::add);
+            if (profileDigest != null) {
+                assertThat(profileDigest).isEqualTo(POLICY_PROFILE);
+                result.put("policyProfileVersion", 2).put("policyProfileDigest", profileDigest);
+                var decisions = result.putArray("applicationResults");
+                command.applications().forEach(app -> decisions.addObject().put("application", app).put("decision",
+                        Set.of("portal", "tianquan-jianshen").contains(app) ? "SKIP_DEFAULT_ROLE" : "INITIALIZED"));
+            }
             return canonical(result);
         }
 
@@ -1011,8 +1148,9 @@ class DdcTenantIngressWorkflowPersistenceIT {
             var apps = result.putArray("applications");
             if ("CLIENTS".equals(step)) {
                 for (String app : command.applications()) {
-                    String base = "https://" + command.host() + "/" + app;
-                    String registration = app + "-path-v1";
+                    String route = "tianquan-jianshen".equals(app) ? "jianshen" : app;
+                    String base = "https://" + command.host() + "/" + route;
+                    String registration = route + "-path-v1";
                     var client = apps.addObject().put("app", app).put("registrationId", registration)
                             .put("clientId", "fixture-" + command.bindingCode() + "-" + app)
                             .put("resource", base + "/api").put("redirectUri", base + "/auth/oidc/callback/" + registration)
