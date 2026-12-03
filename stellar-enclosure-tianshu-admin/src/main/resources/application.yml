@@ -188,6 +188,7 @@ egon:
               - tianshu.api.i18nSourceImport.receipt
           authorization:
             endpoint: ${TIANQUAN_JIANSHEN_AUTHORIZATION_ENDPOINT:}
+            current-permission-read-timeout: ${TIANSHU_CURRENT_PERMISSION_READ_TIMEOUT:}
             service-token:
               enabled: ${TIANSHU_TIANQUAN_JIANSHEN_SERVICE_TOKEN_ENABLED:true}
               resource-uri: ${TIANSHU_TIANQUAN_JIANSHEN_SERVICE_TOKEN_RESOURCE_URI:}

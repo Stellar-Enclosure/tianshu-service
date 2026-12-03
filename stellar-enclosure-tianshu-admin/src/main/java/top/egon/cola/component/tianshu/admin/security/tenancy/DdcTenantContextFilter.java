@@ -13,6 +13,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.util.UriUtils;
 import top.egon.cola.component.tianshu.admin.security.management.DdcAdminAuthenticationEntryPoint;
+import top.egon.cola.platform.tianquan.jianshen.starter.permission.CurrentPermissionReadFilter;
 import top.egon.cola.platform.tianquan.jianshen.starter.security.Rbac3UserDetails;
 
 import java.io.IOException;
@@ -45,7 +46,7 @@ public class DdcTenantContextFilter extends OncePerRequestFilter {
         }
         return !path.startsWith("/api/v1/tianshu/")
                 && !path.equals("/api/v1/auth/bootstrap")
-                && !path.equals("/api/v1/authorization/effective-permissions")
+                && !path.equals(CurrentPermissionReadFilter.PATH)
                 && !path.equals("/api/v1/tianshu/auth/bootstrap");
     }
 

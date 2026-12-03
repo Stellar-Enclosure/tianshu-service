@@ -26,8 +26,10 @@ import top.egon.cola.component.tianshu.admin.security.tenancy.DdcTenantAdminProp
 import top.egon.cola.component.tianshu.admin.security.tenancy.DdcTenantContextExecutor;
 import top.egon.cola.component.tianshu.admin.security.tenancy.DdcTenantContextFilter;
 import top.egon.cola.component.tianshu.admin.security.tenancy.DdcTenantRegistry;
-import top.egon.cola.platform.tianquan.shoubing.starter.security.IdpBearerAuthenticationFilter;
+import top.egon.cola.platform.tianquan.jianshen.starter.autoconfigure.Rbac3StarterProperties;
+import top.egon.cola.platform.tianquan.jianshen.starter.permission.CurrentPermissionReadFilter;
 import top.egon.cola.platform.tianquan.jianshen.starter.security.Rbac3BearerAuthenticationFilter;
+import top.egon.cola.platform.tianquan.shoubing.starter.security.IdpBearerAuthenticationFilter;
 
 @lombok.extern.slf4j.Slf4j
 @Configuration(value = "ddcAdminSecurityConfiguration", proxyBeanMethods = false)
@@ -73,6 +75,7 @@ public class DdcAdminSecurityConfiguration {
             DdcTenantContextFilter tenantContextFilter,
             ObjectProvider<IdpBearerAuthenticationFilter> idpFilters,
             ObjectProvider<Rbac3BearerAuthenticationFilter> rbac3Filters,
+            ObjectProvider<Rbac3StarterProperties> rbac3Properties,
             @Qualifier("idpSecurityObservationFilter") ObjectProvider<top.egon.cola.platform.tianquan.shoubing.starter.security.IdpSecurityObservationFilter> observations)
             throws Exception {
         IdpBearerAuthenticationFilter idpFilter = idpFilters.getIfAvailable();
@@ -89,7 +92,7 @@ public class DdcAdminSecurityConfiguration {
                                 "/actuator/info"
                         ).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/tianshu/i18n/public/bundle").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/v1/authorization/effective-permissions").authenticated()
+                        .requestMatchers(HttpMethod.GET, CurrentPermissionReadFilter.PATH).authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/tianshu/i18n/admin/bootstrap", "/api/v1/tianshu/i18n/admin/bundle")
                         .access(scopeAndPermission(DdcAdminCapability.READ))
                         .requestMatchers(HttpMethod.POST, "/api/v1/tianshu/i18n/admin/initialize")
@@ -203,6 +206,11 @@ public class DdcAdminSecurityConfiguration {
             http.addFilterAfter(rbac3Filter, IdpBearerAuthenticationFilter.class);
             var observation = observations.getIfAvailable();
             if (observation != null) { http.addFilterBefore(observation, IdpBearerAuthenticationFilter.class); }
+            var properties = rbac3Properties.getIfAvailable();
+            if (properties != null && properties.getAuthorization().getCurrentPermissionReadTimeout() != null) {
+                http.addFilterBefore(new CurrentPermissionReadFilter(properties.getAuthorization().getCurrentPermissionReadTimeout()),
+                        observation == null ? IdpBearerAuthenticationFilter.class : observation.getClass());
+            }
             http.addFilterAfter(tenantContextFilter, org.springframework.security.web.access.intercept.AuthorizationFilter.class);
         } else {
             throw new IllegalStateException(

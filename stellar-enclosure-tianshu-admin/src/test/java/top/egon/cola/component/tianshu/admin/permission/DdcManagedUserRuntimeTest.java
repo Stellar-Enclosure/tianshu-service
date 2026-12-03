@@ -34,22 +34,38 @@ import top.egon.cola.component.tianshu.admin.model.vo.DdcConfigVO;
 import top.egon.cola.component.tianshu.admin.model.vo.DdcI18nBundleResult;
 import top.egon.cola.component.tianshu.admin.service.config.DdcConfigService;
 import top.egon.cola.component.tianshu.admin.service.publish.DdcPublishService;
+import top.egon.cola.component.tianshu.admin.security.management.DdcAdminAuthenticationEntryPoint;
+import top.egon.cola.component.tianshu.admin.security.tenancy.DdcTenantContextDTO;
+import top.egon.cola.component.tianshu.admin.security.tenancy.DdcTenantContextExecutor;
+import top.egon.cola.component.tianshu.admin.security.tenancy.DdcTenantContextFilter;
+import top.egon.cola.component.tianshu.admin.security.tenancy.DdcTenantRegistry;
 import top.egon.cola.platform.tianquan.jianshen.contract.authorization.*;
 import top.egon.cola.platform.tianquan.jianshen.contract.permission.*;
 import top.egon.cola.platform.tianquan.jianshen.contract.permission.annotation.PermissionResource;
 import top.egon.cola.platform.tianquan.jianshen.starter.autoconfigure.Rbac3StarterProperties;
 import top.egon.cola.platform.tianquan.jianshen.starter.authorization.AuthorizationService;
 import top.egon.cola.platform.tianquan.jianshen.starter.cache.SingleFlightSnapshotLoader;
+import top.egon.cola.platform.tianquan.jianshen.starter.client.Rbac3AuthorizationClient;
 import top.egon.cola.platform.tianquan.jianshen.starter.field.PermissionFieldBindingGuard;
 import top.egon.cola.platform.tianquan.jianshen.starter.field.PermissionJsonMapperFactory;
 import top.egon.cola.platform.tianquan.jianshen.starter.permission.PermissionExecutionGuard;
+import top.egon.cola.platform.tianquan.jianshen.starter.permission.CurrentPermissionReadFilter;
 import top.egon.cola.platform.tianquan.jianshen.starter.permission.PermissionPolicyRegistry;
 import top.egon.cola.platform.tianquan.jianshen.starter.security.*;
 import top.egon.cola.platform.tianquan.shoubing.contract.AuthenticationContext;
 import top.egon.cola.platform.tianquan.shoubing.contract.IdentityPrincipal;
+import top.egon.cola.platform.tianquan.shoubing.starter.security.AccessTokenVerification;
+import top.egon.cola.platform.tianquan.shoubing.starter.security.IdpBearerAuthenticationFilter;
+import top.egon.cola.platform.tianquan.shoubing.starter.security.IdpEndpointAuthenticationPolicy;
+import top.egon.cola.platform.tianquan.shoubing.starter.security.IdpObservedVerificationComponent;
+import top.egon.cola.platform.tianquan.shoubing.starter.security.IdpSecurityObservationFilter;
+import top.egon.cola.platform.tianquan.shoubing.starter.security.ServiceAccessTokenVerifier;
+import top.egon.cola.platform.tianquan.shoubing.starter.security.UserAccessTokenVerifier;
+import top.egon.cola.platform.tianquan.shoubing.starter.security.domain.TokenAuditProofBO;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -332,6 +348,91 @@ class DdcManagedUserRuntimeTest {
         verifyNoInteractions(fixture.loader());
     }
 
+    @Test void verifiedCurrentPermissionReadUsesOneFreshSnapshotAcrossFilterAndMethod() throws Exception {
+        var downstream = mock(Rbac3AuthorizationClient.class);
+        var fixture = fixture(new SingleFlightSnapshotLoader(downstream, "tianshu", CLOCK));
+        var registry = new PermissionPolicyRegistry(fixture.manifest(), ARTIFACT, CLOCK, List.of(SCOPE));
+        var endpoint = new top.egon.cola.component.tianshu.admin.controller.DdcCurrentPermissionController(
+                new top.egon.cola.platform.tianquan.jianshen.starter.permission.CurrentEffectivePermissionView(
+                        new CurrentRbac3User(), registry, CLOCK));
+        var manager = new Rbac3MethodAuthorizationManager(mock(AuthorizationService.class), fixture.execution());
+        var proxy = new ProxyFactory(endpoint);
+        proxy.setProxyTargetClass(true);
+        proxy.addAdvisor(new AuthorizationManagerBeforeMethodInterceptor(new StaticMethodMatcherPointcut() {
+            @Override public boolean matches(Method method, Class<?> type) { return manager.supports(method, type); }
+        }, manager));
+        var controller = (top.egon.cola.component.tianshu.admin.controller.DdcCurrentPermissionController) proxy.getProxy();
+        var verifiedIssuer = URI.create("https://idp.example/tenants/20");
+        var proof = new TokenAuditProofBO(verifiedIssuer, URI.create("https://api.example/tianshu"), "b".repeat(64), null, "c".repeat(64));
+        var userVerifier = mock(UserAccessTokenVerifier.class);
+        var verified = new AccessTokenVerification.Valid<>(USER, Set.of(DdcPermissionCodes.READ), proof, verifiedIssuer);
+        when(userVerifier.verify("verified-user-fixture")).thenAnswer(call -> {
+            Thread.sleep(1_500);
+            return verified;
+        }).thenReturn(verified);
+        var endpointPolicy = new IdpEndpointAuthenticationPolicy();
+        var bearer = new IdpBearerAuthenticationFilter(userVerifier, mock(ServiceAccessTokenVerifier.class), endpointPolicy, new ObjectMapper());
+        var observer = mock(IdpObservedVerificationComponent.class);
+        when(observer.enabled()).thenReturn(true);
+        var audit = new IdpSecurityObservationFilter(observer, endpointPolicy);
+        when(downstream.fetchCurrentPermission(eq("tianshu"), eq(USER), eq("verified-user-fixture"), any(Duration.class)))
+                .thenAnswer(call -> {
+                    assertThat(call.<Duration>getArgument(3)).isBetween(Duration.ofSeconds(8), Duration.ofMillis(10_500));
+                    Thread.sleep(5_500);
+                    return snapshot(fixture.manifest(), Set.of(DdcPermissionCodes.READ), ARTIFACT);
+                }).thenReturn(snapshot(fixture.manifest(), Set.of(), ARTIFACT));
+        var tenants = mock(DdcTenantRegistry.class);
+        var mismatch = mock(DdcAdminAuthenticationEntryPoint.class);
+        when(tenants.resolveUserContext(USER.tenantId(), USER.subject())).thenReturn(new DdcTenantContextDTO(20L, "20", "fixture"));
+        var tenant = new DdcTenantContextFilter(tenants, new DdcTenantContextExecutor(), mismatch);
+        var auth = new Rbac3BearerAuthenticationFilter(fixture.loader(), new ObjectMapper());
+        var optIn = new CurrentPermissionReadFilter(Duration.ofSeconds(12));
+        var elapsed = new ArrayList<Duration>();
+        for (Set<String> expected : List.of(Set.of(DdcPermissionCodes.READ), Set.<String>of())) {
+            var request = new org.springframework.mock.web.MockHttpServletRequest("GET", CurrentPermissionReadFilter.PATH);
+            request.setLocalPort(18080);
+            request.addHeader("Authorization", "Bearer verified-user-fixture");
+            var response = new org.springframework.mock.web.MockHttpServletResponse();
+            org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+                    new org.springframework.web.context.request.ServletRequestAttributes(request));
+            var provedView = new java.util.concurrent.atomic.AtomicBoolean();
+            long start = System.nanoTime();
+            optIn.doFilter(request, response, (incoming, outgoing) ->
+                    audit.doFilter(incoming, outgoing, (observed, observedResponse) ->
+                            bearer.doFilter(observed, observedResponse, (identity, identityResponse) ->
+                                    auth.doFilter(identity, identityResponse, (authenticated, result) ->
+                                            tenant.doFilter(authenticated, result, (trusted, ignored) -> {
+                                                assertThat(org.slf4j.MDC.get("tenantId")).isEqualTo("20");
+                                                assertThat(controller.current(request).getBody().data().permissionCodes())
+                                                        .containsExactlyElementsOf(expected);
+                                                provedView.set(true);
+                                            })))));
+            elapsed.add(Duration.ofNanos(System.nanoTime() - start));
+            assertThat(provedView).isTrue();
+            assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+        }
+        assertThat(elapsed).allSatisfy(runtime -> assertThat(runtime).isLessThan(Duration.ofSeconds(14)));
+        assertThat(elapsed.getFirst()).isGreaterThanOrEqualTo(Duration.ofSeconds(7));
+        System.out.printf("Tian isolated permission chain coldMs=%d hotMs=%d frontendLimitMs=15000%n",
+                elapsed.getFirst().toMillis(), elapsed.getLast().toMillis());
+        verify(downstream, times(2)).fetchCurrentPermission(eq("tianshu"), eq(USER), eq("verified-user-fixture"), any(Duration.class));
+        verifyNoMoreInteractions(downstream);
+        verifyNoInteractions(mismatch);
+
+        var forged = new org.springframework.mock.web.MockHttpServletRequest("GET", CurrentPermissionReadFilter.PATH);
+        forged.setLocalPort(18080);
+        forged.addHeader("Authorization", "Bearer verified-user-fixture");
+        forged.addHeader(DdcTenantContextFilter.TENANT_HEADER, "21");
+        var rejected = new org.springframework.mock.web.MockHttpServletResponse();
+        optIn.doFilter(forged, rejected, (incoming, outgoing) ->
+                audit.doFilter(incoming, outgoing, (observed, observedResponse) ->
+                        bearer.doFilter(observed, observedResponse, (identity, identityResponse) ->
+                                auth.doFilter(identity, identityResponse, (authenticated, result) ->
+                                        tenant.doFilter(authenticated, result, (trusted, ignored) ->
+                                                fail("foreign tenant reached controller"))))));
+        verify(mismatch).handleTenantMismatch(forged, rejected);
+    }
+
     @Test void onlyTheReviewedLoginTextBoundaryAndReadOnlyPublicProjectionAllowAnonymousAccess() throws Exception {
         var manifest = manifest();
         String key = "tianshu.api.adminUiI18n.publicBundle";
@@ -369,6 +470,15 @@ class DdcManagedUserRuntimeTest {
     }
 
     private Fixture fixture(Set<String> permissions, Set<String> scopes) throws Exception {
+        var loader = mock(SingleFlightSnapshotLoader.class);
+        var fixture = fixture(loader);
+        var snapshot = snapshot(fixture.manifest(), permissions, ARTIFACT);
+        when(loader.load(USER)).thenReturn(snapshot);
+        authenticate(snapshot, scopes);
+        return fixture;
+    }
+
+    private Fixture fixture(SingleFlightSnapshotLoader loader) throws Exception {
         var manifest = manifest();
         var registry = new PermissionPolicyRegistry(manifest, ARTIFACT, CLOCK, List.of(SCOPE));
         var policy = new Rbac3StarterProperties.UserScopePolicyProperties();
@@ -386,10 +496,6 @@ class DdcManagedUserRuntimeTest {
             mapping.put(audit, Set.of(scope));
         }
         policy.setPermissionScopes(mapping);
-        var loader = mock(SingleFlightSnapshotLoader.class);
-        var snapshot = snapshot(manifest, permissions, ARTIFACT);
-        when(loader.load(USER)).thenReturn(snapshot);
-        authenticate(snapshot, scopes);
         var users = new CurrentRbac3User();
         var fields = new PermissionFieldBindingGuard(registry, users, () -> null, policy);
         var factory = new PermissionJsonMapperFactory(users, SensitiveStrategyRegistry.defaults(), registry, fields);

@@ -65,6 +65,7 @@ egon:
               "TIANSHU_SI_INDEX_MANAGE": ["TIANSHU_SI_READ"]
           authorization:
             endpoint: ${TIANQUAN_JIANSHEN_AUTHORIZATION_ENDPOINT:http://127.0.0.1:18130}
+            current-permission-read-timeout: ${TIANSHU_CURRENT_PERMISSION_READ_TIMEOUT:}
             service-token:
               enabled: ${TIANSHU_TIANQUAN_JIANSHEN_SERVICE_TOKEN_ENABLED:false}
               resource-uri: ${TIANSHU_TIANQUAN_JIANSHEN_SERVICE_TOKEN_RESOURCE_URI:}

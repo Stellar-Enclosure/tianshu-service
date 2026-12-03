@@ -12,7 +12,7 @@
     </parent>
 
     <artifactId>stellar-enclosure-tianshu-admin</artifactId>
-    <version>0.0.2</version>
+    <version>0.0.3</version>
     <packaging>jar</packaging>
     <name>stellar-enclosure-tianshu-admin</name>
     <description>Admin service for Stellar Enclosure dynamic config center.</description>
@@ -63,10 +63,12 @@
         <dependency>
             <groupId>top.egon</groupId>
             <artifactId>stellar-enclosure-tianquan-jianshen-starter</artifactId>
+            <version>0.0.4</version>
         </dependency>
         <dependency>
             <groupId>top.egon</groupId>
             <artifactId>stellar-enclosure-tianquan-shoubing-starter</artifactId>
+            <version>0.0.2</version>
         </dependency>
         <dependency>
             <groupId>top.egon</groupId>
@@ -76,6 +78,7 @@
         <dependency>
             <groupId>top.egon</groupId>
             <artifactId>stellar-enclosure-yuheng-starter-openapi-webmvc</artifactId>
+            <version>0.0.2</version>
         </dependency>
         <dependency>
             <groupId>org.projectlombok</groupId>
@@ -133,6 +136,7 @@
         <dependency>
             <groupId>top.egon</groupId>
             <artifactId>stellar-enclosure-tianshu-starter</artifactId>
+            <version>0.0.2</version>
         </dependency>
         <dependency>
             <groupId>top.egon</groupId>
@@ -141,6 +145,7 @@
         <dependency>
             <groupId>top.egon</groupId>
             <artifactId>stellar-enclosure-component-rpc-tianshu-adapter</artifactId>
+            <version>0.0.2</version>
         </dependency>
         <dependency>
             <groupId>top.egon</groupId>
