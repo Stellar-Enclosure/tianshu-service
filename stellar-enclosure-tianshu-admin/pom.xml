@@ -12,6 +12,7 @@
     </parent>
 
     <artifactId>stellar-enclosure-tianshu-admin</artifactId>
+    <version>0.0.2</version>
     <packaging>jar</packaging>
     <name>stellar-enclosure-tianshu-admin</name>
     <description>Admin service for Stellar Enclosure dynamic config center.</description>
@@ -257,7 +258,7 @@
                                         <path>
                                             <groupId>top.egon</groupId>
                                             <artifactId>stellar-enclosure-tianquan-jianshen-processor</artifactId>
-                                            <version>${project.version}</version>
+                                            <version>0.0.1</version>
                                         </path>
                                     </annotationProcessorPaths>
                                     <compilerArgs>
@@ -295,7 +296,7 @@
                             <dependency>
                                 <groupId>top.egon</groupId>
                                 <artifactId>stellar-enclosure-tianquan-jianshen-manifest-cli</artifactId>
-                                <version>${project.version}</version>
+                                <version>0.0.1</version>
                             </dependency>
                         </dependencies>
                         <executions>
