@@ -19,7 +19,8 @@
     <properties>
         <stellar-enclosure.yuheng.version>0.0.1</stellar-enclosure.yuheng.version>
         <spring-ai.version>2.0.2</spring-ai.version>
-        <transactional-outbox.version>0.0.2-SNAPSHOT</transactional-outbox.version>
+        <permission.tianshuStarterArtifact>${project.basedir}/../stellar-enclosure-tianshu-starter/target/stellar-enclosure-tianshu-starter-0.0.2.jar</permission.tianshuStarterArtifact>
+        <transactional-outbox.version>0.0.2-20261127.005907-1</transactional-outbox.version>
         <maven.deploy.skip>true</maven.deploy.skip>
         <gpg.skip>true</gpg.skip>
     </properties>
@@ -61,7 +62,6 @@
         <dependency>
             <groupId>top.egon</groupId>
             <artifactId>stellar-enclosure-tianquan-jianshen-starter</artifactId>
-            <version>0.0.2</version>
         </dependency>
         <dependency>
             <groupId>top.egon</groupId>
@@ -75,7 +75,6 @@
         <dependency>
             <groupId>top.egon</groupId>
             <artifactId>stellar-enclosure-yuheng-starter-openapi-webmvc</artifactId>
-            <version>${project.version}</version>
         </dependency>
         <dependency>
             <groupId>org.projectlombok</groupId>
@@ -316,7 +315,7 @@
                                     </executableDependency>
                                     <arguments>
                                         <argument>--module</argument>
-                                        <argument>${project.basedir}/../stellar-enclosure-tianshu-starter/target/stellar-enclosure-tianshu-starter-${project.version}.jar</argument>
+                                        <argument>${permission.tianshuStarterArtifact}</argument>
                                         <argument>--module</argument>
                                         <argument>${project.build.outputDirectory}</argument>
                                         <argument>--output</argument>

@@ -1,14 +1,15 @@
 include:
   - project: stellar-enclosure/ci-templates
-    ref: "33d62d38dcee2481cce8ae2c9047d7fcb65a7d98"
+    ref: "1dad52d9bd3a36247bbaff70171e4bbbf062f1f6"
     file: /templates/java-service.yml
 
 variables:
-  STELLAR_CI_TEMPLATE_REF: "33d62d38dcee2481cce8ae2c9047d7fcb65a7d98"
+  STELLAR_CI_TEMPLATE_REF: "1dad52d9bd3a36247bbaff70171e4bbbf062f1f6"
   STELLAR_MAVEN_SKIP_TESTS: "true"
   MAVEN_ARGS: "-Ppermission-producer -Dpermission.commit=$CI_COMMIT_SHA -Dpermission.buildId=gitlab-$CI_PIPELINE_ID"
   STELLAR_IMAGE: tianshu-admin
   STELLAR_MAVEN_MODULES: ":stellar-enclosure-tianshu-admin"
   STELLAR_JAR_PATH: stellar-enclosure-tianshu-admin/target/stellar-enclosure-tianshu-admin-exec.jar
   STELLAR_DOCKERFILE: stellar-enclosure-tianshu-admin/Dockerfile
+  STELLAR_PERMISSION_STARTER_PATH: top/egon/stellar-enclosure-tianshu-starter/0.0.2/stellar-enclosure-tianshu-starter-0.0.2.jar
   STELLAR_GENERATE_WORKER_PROBE: "true"
