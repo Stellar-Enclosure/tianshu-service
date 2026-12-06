@@ -18,7 +18,7 @@
     <description>Spring Boot starter for Stellar Enclosure dynamic config center.</description>
 
     <properties>
-        <permission.producerArtifactVersion>${project.parent.version}</permission.producerArtifactVersion>
+        <permission.producerArtifactVersion>0.0.3</permission.producerArtifactVersion>
     </properties>
 
     <dependencies>
