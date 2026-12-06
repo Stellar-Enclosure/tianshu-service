@@ -52,13 +52,19 @@ public class DdcPermissionWebConfiguration implements WebMvcConfigurer {
                 if (!(handler instanceof HandlerMethod method)) return true;
                 boolean paged = java.util.Arrays.stream(method.getMethodParameters())
                         .anyMatch(parameter -> parameter.getParameterType() == PageQuery.class);
+                boolean authorized = false;
+                SubmittedFieldSet submitted = null;
                 for (var parameter : method.getMethodParameters()) {
                     Set<String> writable = QUERY_BINDINGS.get(parameter.getParameterType());
                     if (writable == null) continue;
-                    execution.require(PermissionExecutionContext.currentApiKey());
-                    var supplied = new LinkedHashSet<>(request.getParameterMap().keySet());
-                    if (paged) supplied.removeAll(Set.of("pageNo", "pageSize"));
-                    binding.require(parameter.getParameterType(), new SubmittedFieldSet(supplied), writable);
+                    if (!authorized) {
+                        execution.require(PermissionExecutionContext.currentApiKey());
+                        authorized = true;
+                        var supplied = new LinkedHashSet<>(request.getParameterMap().keySet());
+                        if (paged) supplied.removeAll(Set.of("pageNo", "pageSize"));
+                        submitted = new SubmittedFieldSet(supplied);
+                    }
+                    binding.require(parameter.getParameterType(), submitted, writable);
                 }
                 return true;
             }
