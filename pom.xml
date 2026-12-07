@@ -10,7 +10,6 @@
         <version>0.0.1</version>
         <relativePath/>
     </parent>
-
     <artifactId>stellar-enclosure-tianshu</artifactId>
     <packaging>pom</packaging>
     <url>https://github.com/Stellar-Enclosure/tianshu-service</url>
@@ -42,13 +41,13 @@
         <dependencies>
             <dependency>
                 <groupId>top.egon</groupId>
-                <artifactId>stellar-enclosure-tianquan-shoubing-starter</artifactId>
-                <version>0.0.3</version>
+                <artifactId>stellar-enclosure-tianquan-starter</artifactId>
+                <version>0.0.4</version>
             </dependency>
             <dependency>
                 <groupId>top.egon</groupId>
-                <artifactId>stellar-enclosure-tianquan-jianshen-starter</artifactId>
-                <version>0.0.6</version>
+                <artifactId>stellar-enclosure-tianquan-contract</artifactId>
+                <version>0.0.4</version>
             </dependency>
             <dependency>
                 <groupId>top.egon</groupId>

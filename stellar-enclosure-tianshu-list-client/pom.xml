@@ -17,7 +17,7 @@
             <groupId>top.egon</groupId><artifactId>stellar-enclosure-tianshu-starter</artifactId><version>${project.version}</version>
         </dependency>
         <dependency>
-            <groupId>top.egon</groupId><artifactId>stellar-enclosure-tianquan-jianshen-starter</artifactId>
+            <groupId>top.egon</groupId><artifactId>stellar-enclosure-tianquan-starter</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-test</artifactId><scope>test</scope>

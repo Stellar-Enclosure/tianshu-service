@@ -62,13 +62,7 @@
         </dependency>
         <dependency>
             <groupId>top.egon</groupId>
-            <artifactId>stellar-enclosure-tianquan-jianshen-starter</artifactId>
-            <version>0.0.5</version>
-        </dependency>
-        <dependency>
-            <groupId>top.egon</groupId>
-            <artifactId>stellar-enclosure-tianquan-shoubing-starter</artifactId>
-            <version>0.0.3</version>
+            <artifactId>stellar-enclosure-tianquan-starter</artifactId>
         </dependency>
         <dependency>
             <groupId>top.egon</groupId>

@@ -24,7 +24,7 @@
     <dependencies>
         <dependency>
             <groupId>top.egon</groupId>
-            <artifactId>stellar-enclosure-tianquan-jianshen-contract</artifactId>
+            <artifactId>stellar-enclosure-tianquan-contract</artifactId>
         </dependency>
 
         <dependency>
