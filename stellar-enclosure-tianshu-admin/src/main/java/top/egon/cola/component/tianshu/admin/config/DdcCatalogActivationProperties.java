@@ -27,9 +27,11 @@ public class DdcCatalogActivationProperties {
         }
 
         private static void secure(URI uri) {
-            if (uri == null || !"https".equals(uri.getScheme()) || uri.getHost() == null || uri.getUserInfo() != null
+            boolean allowedScheme = uri != null && ("https".equals(uri.getScheme())
+                    || ("http".equals(uri.getScheme()) && uri.getHost() != null && uri.getHost().endsWith(".svc.cluster.local")));
+            if (!allowedScheme || uri.getHost() == null || uri.getUserInfo() != null
                     || uri.getQuery() != null || uri.getFragment() != null || !uri.normalize().equals(uri)
-                    || !uri.toASCIIString().equals(uri.toString())) throw new IllegalArgumentException("Catalog authority requires a fixed HTTPS URI");
+                    || !uri.toASCIIString().equals(uri.toString())) throw new IllegalArgumentException("Catalog authority requires a fixed HTTPS or cluster-internal HTTP URI");
         }
     }
 }

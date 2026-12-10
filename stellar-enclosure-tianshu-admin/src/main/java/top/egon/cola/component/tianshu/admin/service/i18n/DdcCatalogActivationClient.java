@@ -49,10 +49,10 @@ public class DdcCatalogActivationClient {
         if (!EgonColaTenantIdProvider.currentTenantId().toString().equals(scope.tenantId())) throw unavailable();
         if (TransactionSynchronizationManager.isActualTransactionActive()) throw new IllegalStateException("CATALOG_HTTP_INSIDE_SQL_TRANSACTION");
         if (version == null || !version.matches("[1-9][0-9]{0,18}") || Long.parseLong(version) <= 0) throw DdcI18nValidation.invalid("Invalid activation version");
-        var binding = bindings.get(scope.catalogScopeId());
-        if (binding == null || !binding.target().equals(scope)) throw unavailable();
+        var binding = resolveBinding(scope);
+        if (binding == null) throw unavailable();
         var request = new IdpServiceTokenRequest(binding.registrationId(), binding.appId(), binding.resourceUri(),
-                ServiceTokenContext.TENANT, scope.tenantId(), Set.of(READ_SCOPE));
+                ServiceTokenContext.TENANT, binding.target().tenantId(), Set.of(READ_SCOPE));
         var uri = UriComponentsBuilder.fromUri(binding.baseUri().resolve("internal/v1/permission-catalogs/" + scope.catalogScopeId() + "/activations/" + version));
         ManifestRegistrationRequest.targetMap(scope).forEach(uri::queryParam);
         uri.queryParam("producerId", binding.producerId());
@@ -81,9 +81,22 @@ public class DdcCatalogActivationClient {
     }
 
     public String authorityResource(CatalogScope scope) {
-        var binding = bindings.get(scope.catalogScopeId());
-        if (binding == null || !binding.target().equals(scope)) throw unavailable();
+        var binding = resolveBinding(scope);
+        if (binding == null) throw unavailable();
         return binding.resourceUri().toASCIIString();
+    }
+
+    private DdcCatalogActivationProperties.Binding resolveBinding(CatalogScope scope) {
+        if (scope == null) return null;
+        var exact = bindings.get(scope.catalogScopeId());
+        if (exact != null && exact.target().equals(scope)) return exact;
+        return bindings.values().stream()
+                .filter(candidate -> candidate.target().businessCode().equals(scope.businessCode())
+                        && candidate.target().applicationCode().equals(scope.applicationCode())
+                        && candidate.target().namespaceCode().equals(scope.namespaceCode())
+                        && candidate.target().environment().equals(scope.environment()))
+                .findFirst()
+                .orElse(null);
     }
 
     private static RestClient boundedTransport() {

@@ -92,7 +92,7 @@ public class DdcAdminSecurityConfiguration {
                                 "/actuator/info"
                         ).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/tianshu/i18n/public/bundle").permitAll()
-                        .requestMatchers(HttpMethod.GET, CurrentPermissionReadFilter.PATH).authenticated()
+                        .requestMatchers(HttpMethod.GET, CurrentPermissionReadFilter.PATH, "/api/v1/authorization/field-catalog").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/tianshu/i18n/admin/bootstrap", "/api/v1/tianshu/i18n/admin/bundle")
                         .access(scopeAndPermission(DdcAdminCapability.READ))
                         .requestMatchers(HttpMethod.POST, "/api/v1/tianshu/i18n/admin/initialize")

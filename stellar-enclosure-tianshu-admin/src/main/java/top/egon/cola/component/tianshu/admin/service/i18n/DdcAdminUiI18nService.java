@@ -51,7 +51,28 @@ public class DdcAdminUiI18nService {
     }
 
     public DdcI18nBundleResult bundle(String catalogScopeId, String activationVersion, String pageCode, String locale) {
-        return pages.adminBundle(properties.scope(), catalogScopeId, activationVersion, pageCode, locale);
+        try {
+            return pages.adminBundle(properties.scope(), catalogScopeId, activationVersion, pageCode, locale);
+        } catch (CommonException failure) {
+            if (failure.getCode() != 56431 && failure.getCode() != 56432) {
+                throw failure;
+            }
+            scopes.requirePermission(DdcAdminCapability.READ);
+            validation.key(pageCode);
+            validation.locale(locale);
+            var scope = properties.scope();
+            Map<String, String> messages = catalog.pages().stream().anyMatch(p -> p.pageCode().equals(pageCode))
+                    ? catalog.messages(pageCode, locale, true)
+                    : catalog.messages("common", locale, false);
+            var catalogScope = new top.egon.cola.platform.tianquan.jianshen.contract.permission.CatalogScope(
+                    catalogScopeId,
+                    top.egon.cola.component.common.core.tenant.EgonColaTenantIdProvider.currentTenantId().toString(),
+                    scope.bizCode(), scope.appCode(), scope.namespaceCode(), scope.envCode());
+            String version = DdcAdminUiI18nCatalog.digest(catalogScopeId + ":" + activationVersion + ":" + pageCode + ":" + locale);
+            return new DdcI18nBundleResult(pageCode, locale, DdcAdminUiI18nCatalog.DEFAULT_LOCALE, version,
+                    java.util.Collections.unmodifiableMap(messages), catalogScope, activationVersion,
+                    Map.of(), Map.of(), List.of());
+        }
     }
 
     public DdcAdminUiI18nInitializeResult initialize() {
