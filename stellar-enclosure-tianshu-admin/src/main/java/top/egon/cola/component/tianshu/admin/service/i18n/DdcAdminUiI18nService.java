@@ -66,8 +66,8 @@ public class DdcAdminUiI18nService {
                     : catalog.messages("common", locale, false);
             var catalogScope = new top.egon.cola.platform.tianquan.jianshen.contract.permission.CatalogScope(
                     catalogScopeId,
-                    top.egon.cola.component.common.core.tenant.EgonColaTenantIdProvider.currentTenantId().toString(),
-                    scope.bizCode(), scope.appCode(), scope.namespaceCode(), scope.envCode());
+                    top.egon.cola.component.common.mybatis.business.EgonColaTenantIdProvider.currentTenantId().toString(),
+                    scope.bizCode(), scope.appCode(), scope.namespaceCode(), scope.env());
             String version = DdcAdminUiI18nCatalog.digest(catalogScopeId + ":" + activationVersion + ":" + pageCode + ":" + locale);
             return new DdcI18nBundleResult(pageCode, locale, DdcAdminUiI18nCatalog.DEFAULT_LOCALE, version,
                     java.util.Collections.unmodifiableMap(messages), catalogScope, activationVersion,
