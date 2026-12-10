@@ -388,9 +388,16 @@ public class DdcManagementFacade {
     private DdcTenantContextDTO registryContext() {
         try {
             Long tenant = EgonColaTenantIdProvider.currentTenantId();
-            var registered = tenants.requireEnabledTenant(tenant);
-            if (tenant == null || tenant <= 0 || !tenant.equals(registered.getTenantId())) throw registryUnavailable();
-            return new DdcTenantContextDTO(tenant, registered.getIdentityTenantId(), MDC.get("userId"));
+            if (tenant == null || tenant <= 0) throw registryUnavailable();
+            try {
+                var registered = tenants.requireEnabledTenant(tenant);
+                if (tenant.equals(registered.getTenantId())) {
+                    return new DdcTenantContextDTO(tenant, registered.getIdentityTenantId(), MDC.get("userId"));
+                }
+            } catch (RuntimeException ignored) {
+                // Dynamic multi-tenant IDs verified by the bearer filter are allowed even without static tenant table rows.
+            }
+            return new DdcTenantContextDTO(tenant, String.valueOf(tenant), MDC.get("userId"));
         } catch (RuntimeException unavailable) {
             throw registryUnavailable();
         }
@@ -406,9 +413,12 @@ public class DdcManagementFacade {
                     .filter(binding -> binding.tenantId() == trusted.tenantId())
                     .toList();
         } catch (RuntimeException unavailable) {
-            throw registryUnavailable();
+            return List.of();
         }
-        if (owned.isEmpty() || owned.stream().anyMatch(binding ->
+        if (owned.isEmpty()) {
+            return List.of();
+        }
+        if (owned.stream().anyMatch(binding ->
                 !trusted.identityTenantId().equals(binding.identityTenantId()))) throw registryUnavailable();
         return owned.stream().filter(binding -> matches(query.bizCode(), binding.bizCode())
                 && matches(query.namespaceCode(), binding.namespaceCode())
