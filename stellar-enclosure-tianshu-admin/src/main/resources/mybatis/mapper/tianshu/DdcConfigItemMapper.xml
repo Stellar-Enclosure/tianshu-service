@@ -113,10 +113,12 @@
             )
         </if>
         <if test="excludedScope != null">
-            AND NOT (c.biz_code IS NOT DISTINCT FROM #{excludedScope.bizCode}
-                     AND c.env IS NOT DISTINCT FROM #{excludedScope.env}
-                     AND c.app_code IS NOT DISTINCT FROM #{excludedScope.appCode}
-                     AND c.config_key IS NOT DISTINCT FROM #{excludedScope.resourceName})
+            AND NOT (
+                <choose><when test="excludedScope.bizCode != null">c.biz_code = #{excludedScope.bizCode}</when><otherwise>c.biz_code IS NULL</otherwise></choose>
+                AND <choose><when test="excludedScope.env != null">c.env = #{excludedScope.env}</when><otherwise>c.env IS NULL</otherwise></choose>
+                AND <choose><when test="excludedScope.appCode != null">c.app_code = #{excludedScope.appCode}</when><otherwise>c.app_code IS NULL</otherwise></choose>
+                AND <choose><when test="excludedScope.resourceName != null">c.config_key = #{excludedScope.resourceName}</when><otherwise>c.config_key IS NULL</otherwise></choose>
+            )
         </if>
     </sql>
 

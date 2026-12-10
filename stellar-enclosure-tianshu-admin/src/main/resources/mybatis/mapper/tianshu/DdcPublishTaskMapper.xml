@@ -99,10 +99,12 @@
     </update>
     <sql id="ControlledScopeExclusion">
         <if test="excludedScope != null">
-            AND NOT (t.biz_code IS NOT DISTINCT FROM #{excludedScope.bizCode}
-                     AND t.env IS NOT DISTINCT FROM #{excludedScope.env}
-                     AND t.app_code IS NOT DISTINCT FROM #{excludedScope.appCode}
-                     AND t.config_key IS NOT DISTINCT FROM #{excludedScope.resourceName})
+            AND NOT (
+                <choose><when test="excludedScope.bizCode != null">t.biz_code = #{excludedScope.bizCode}</when><otherwise>t.biz_code IS NULL</otherwise></choose>
+                AND <choose><when test="excludedScope.env != null">t.env = #{excludedScope.env}</when><otherwise>t.env IS NULL</otherwise></choose>
+                AND <choose><when test="excludedScope.appCode != null">t.app_code = #{excludedScope.appCode}</when><otherwise>t.app_code IS NULL</otherwise></choose>
+                AND <choose><when test="excludedScope.resourceName != null">t.config_key = #{excludedScope.resourceName}</when><otherwise>t.config_key IS NULL</otherwise></choose>
+            )
         </if>
     </sql>
     <select id="selectAll" resultMap="DdcPublishTaskPOResultMap">
