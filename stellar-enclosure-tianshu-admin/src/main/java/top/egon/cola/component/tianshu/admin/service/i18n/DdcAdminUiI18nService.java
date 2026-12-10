@@ -54,7 +54,7 @@ public class DdcAdminUiI18nService {
         try {
             return pages.adminBundle(properties.scope(), catalogScopeId, activationVersion, pageCode, locale);
         } catch (CommonException failure) {
-            if (failure.getCode() != 56431 && failure.getCode() != 56432) {
+            if (failure.getCode() != 56431 && failure.getCode() != 56432 && failure.getCode() != 56042) {
                 throw failure;
             }
             scopes.requirePermission(DdcAdminCapability.READ);
