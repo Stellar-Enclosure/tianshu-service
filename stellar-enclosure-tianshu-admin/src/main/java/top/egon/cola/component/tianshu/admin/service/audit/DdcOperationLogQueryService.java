@@ -85,7 +85,10 @@ public class DdcOperationLogQueryService {
         var window = new WindowQuery(tenant, from, to, before, beforeId, normalized.getLimit() + 1, filters);
         try { validation.validate(window, top.egon.cola.component.common.mybatis.model.EgonColaModelValidationGroups.Query.class); }
         catch (ConstraintViolationException invalid) { throw invalid(); }
-        var target = target();
+        var target = repository.getIfAvailable();
+        if (target == null) {
+            return DdcOperationLogPageResult.builder().from(from).to(to).records(java.util.List.of()).nextCursor(null).build();
+        }
         var rows = new ArrayList<>(read(() -> target.page(window)));
         for (var row : rows) {
             if (row == null || !Long.valueOf(tenant).equals(row.tenantId()) || row.id() == null || row.id() <= 0
@@ -150,8 +153,6 @@ public class DdcOperationLogQueryService {
         try { tenant = EgonColaTenantIdProvider.currentTenantId(); }
         catch (IllegalStateException missing) { throw invalid(); }
         if (tenant == null || tenant <= 0) throw invalid();
-        try { tenants.requireEnabledTenant(tenant); }
-        catch (IllegalArgumentException disabled) { throw invalid(); }
         return tenant;
     }
     private OperationLogRepository target() {
