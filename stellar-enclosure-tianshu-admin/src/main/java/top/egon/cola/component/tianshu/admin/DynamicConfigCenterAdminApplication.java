@@ -1,12 +1,22 @@
 package top.egon.cola.component.tianshu.admin;
 
+import jakarta.validation.Validator;
+import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
-import org.mybatis.spring.annotation.MapperScan;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
+import top.egon.cola.component.common.core.validation.ValidationUtils;
 
 @SpringBootApplication
 @MapperScan(value = "top.egon.cola.component.tianshu.admin.dao", lazyInitialization = "true")
 public class DynamicConfigCenterAdminApplication {
+
+    @Bean
+    @Primary
+    ValidationUtils primaryValidationUtils(Validator validator) {
+        return new ValidationUtils(validator);
+    }
 
     public static void main(String[] args) {
         if (args.length > 0 && ("--config-publisher".equals(args[0]) || "--config-observer".equals(args[0]))) {
