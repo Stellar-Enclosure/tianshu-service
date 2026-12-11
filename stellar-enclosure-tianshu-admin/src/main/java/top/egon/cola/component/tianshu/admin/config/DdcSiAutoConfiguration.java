@@ -6,6 +6,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import top.egon.cola.component.dtp.executor.support.ResizableCapacityBlockingQueue;
 import top.egon.cola.component.rpc.tianshu.mapping.DdcSiProtoMapper;
 import top.egon.cola.component.rpc.tianshu.mapping.DdcSiProtoMapperImpl;
 
@@ -22,7 +23,12 @@ public class DdcSiAutoConfiguration {
     @ConditionalOnMissingBean(name = "siIndexTaskExecutor")
     public Executor siIndexTaskExecutor(DdcSiProperties properties) {
         DdcSiProperties.IndexExecutorProperties cfg = properties.getIndexExecutor();
-        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor() {
+            @Override
+            protected java.util.concurrent.BlockingQueue<Runnable> createQueue(int queueCapacity) {
+                return new ResizableCapacityBlockingQueue<>(Math.max(1, queueCapacity));
+            }
+        };
         executor.setCorePoolSize(cfg.getCorePoolSize());
         executor.setMaxPoolSize(cfg.getMaxPoolSize());
         executor.setQueueCapacity(cfg.getQueueCapacity());
