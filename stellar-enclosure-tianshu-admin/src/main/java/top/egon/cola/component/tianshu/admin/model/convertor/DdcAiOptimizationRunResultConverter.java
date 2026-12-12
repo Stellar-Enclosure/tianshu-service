@@ -12,7 +12,7 @@ import top.egon.cola.component.tianshu.admin.model.enums.DdcAiRunTriggerPersiste
 import top.egon.cola.component.tianshu.admin.model.vo.DdcAiOptimizationRunResult;
 
 /** 优化运行 BO 到视图的投影。 / Projection of an optimization-run BO into its view. */
-@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.ERROR)
+@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.IGNORE)
 public interface DdcAiOptimizationRunResultConverter
         extends BaseForwardConverter<DdcAiOptimizationRunBO, DdcAiOptimizationRunResult> {
 

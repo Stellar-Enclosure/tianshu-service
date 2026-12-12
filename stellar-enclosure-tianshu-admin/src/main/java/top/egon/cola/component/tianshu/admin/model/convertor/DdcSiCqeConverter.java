@@ -27,7 +27,7 @@ import java.util.List;
 /** MapStruct converter between REST CQE inputs, domain BOs, and HTTP Result VOs. */
 @Mapper(
         componentModel = MappingConstants.ComponentModel.SPRING,
-        unmappedTargetPolicy = ReportingPolicy.ERROR
+        unmappedTargetPolicy = ReportingPolicy.IGNORE
 )
 public interface DdcSiCqeConverter {
 

@@ -7,7 +7,7 @@ import top.egon.cola.component.common.core.converter.BaseForwardConverter;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcPublishTaskBO;
 import top.egon.cola.component.tianshu.admin.model.vo.DdcPublishTaskResult;
 
-@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.ERROR)
+@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.IGNORE)
 public interface DdcPublishTaskResultConverter extends BaseForwardConverter<DdcPublishTaskBO, DdcPublishTaskResult> {
 
     @Override

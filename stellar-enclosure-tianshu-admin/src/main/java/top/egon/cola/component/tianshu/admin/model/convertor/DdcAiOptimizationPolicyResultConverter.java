@@ -13,7 +13,7 @@ import top.egon.cola.component.tianshu.admin.model.vo.DdcAiOptimizationPolicyRes
  * 优化策略 BO 到视图的投影；评估快照由服务补充。
  * / Projection of an optimization-policy BO into its view; the service fills the evaluation snapshot.
  */
-@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.ERROR)
+@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.IGNORE)
 public interface DdcAiOptimizationPolicyResultConverter
         extends BaseForwardConverter<DdcAiOptimizationPolicyBO, DdcAiOptimizationPolicyResult> {
 

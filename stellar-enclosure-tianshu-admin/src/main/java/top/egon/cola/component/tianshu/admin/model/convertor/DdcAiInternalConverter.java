@@ -23,7 +23,7 @@ import top.egon.cola.component.tianshu.model.ai.DdcAiUsageReportReceiptDTO;
 import top.egon.cola.component.tianshu.model.ai.DdcAiVersionHeadDTO;
 
 /** Typed HTTP/domain mapping; it has no transport, authentication or persistence responsibility. */
-@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.ERROR)
+@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.IGNORE)
 public interface DdcAiInternalConverter extends BaseForwardConverter<DdcAiUsageReportBatchDTO, DdcAiUsageReportBatchCommand> {
     @Override
     DdcAiUsageReportBatchCommand toTarget(DdcAiUsageReportBatchDTO source);

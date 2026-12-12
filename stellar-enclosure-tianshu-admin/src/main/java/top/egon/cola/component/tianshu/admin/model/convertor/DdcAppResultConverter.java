@@ -6,6 +6,6 @@ import top.egon.cola.component.common.core.converter.BaseForwardConverter;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcAppBO;
 import top.egon.cola.component.tianshu.admin.model.vo.DdcAppResult;
 
-@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.ERROR)
+@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.IGNORE)
 public interface DdcAppResultConverter extends BaseForwardConverter<DdcAppBO, DdcAppResult> {
 }

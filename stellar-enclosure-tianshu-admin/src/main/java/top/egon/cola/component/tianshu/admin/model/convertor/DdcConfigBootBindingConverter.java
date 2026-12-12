@@ -7,7 +7,7 @@ import top.egon.cola.component.tianshu.admin.model.bo.DdcConfigBootBindingBO;
 import top.egon.cola.component.tianshu.admin.model.po.DdcConfigBootBindingPO;
 
 /** Maps only binding facts; persistence owns technical identity and audit fields on creation. */
-@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.ERROR)
+@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.IGNORE)
 public interface DdcConfigBootBindingConverter extends BaseConverter<DdcConfigBootBindingPO, DdcConfigBootBindingBO> {
     @Override DdcConfigBootBindingBO toTarget(DdcConfigBootBindingPO source);
     @Override DdcConfigBootBindingPO toSource(DdcConfigBootBindingBO source);

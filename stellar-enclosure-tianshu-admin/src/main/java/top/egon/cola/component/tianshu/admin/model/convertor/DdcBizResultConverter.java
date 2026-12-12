@@ -7,7 +7,7 @@ import top.egon.cola.component.common.core.converter.BaseForwardConverter;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcBizBO;
 import top.egon.cola.component.tianshu.admin.model.vo.DdcBizResult;
 
-@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.ERROR)
+@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.IGNORE)
 public interface DdcBizResultConverter extends BaseForwardConverter<DdcBizBO, DdcBizResult> {
     @Override
     @Mapping(target = "publicId", source = "publicId")

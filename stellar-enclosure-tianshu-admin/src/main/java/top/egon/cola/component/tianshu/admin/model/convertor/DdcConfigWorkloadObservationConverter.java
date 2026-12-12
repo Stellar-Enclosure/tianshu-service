@@ -9,7 +9,7 @@ import top.egon.cola.component.common.core.converter.BaseConverter;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcConfigWorkloadObservationBO;
 import top.egon.cola.component.tianshu.admin.model.po.DdcConfigWorkloadObservationPO;
 
-@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.ERROR)
+@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.IGNORE)
 public interface DdcConfigWorkloadObservationConverter extends BaseConverter<DdcConfigWorkloadObservationPO,DdcConfigWorkloadObservationBO> {
     @Override @Mapping(target = "viewJson", source = "viewJson", qualifiedByName = "copyObservationJson")
     DdcConfigWorkloadObservationBO toTarget(DdcConfigWorkloadObservationPO source);

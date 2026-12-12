@@ -66,6 +66,10 @@ spring:
       - org.redisson.spring.starter.RedissonAutoConfigurationV4
   flyway:
     enabled: false
+  rabbitmq:
+    listener:
+      simple:
+        auto-startup: ${TIANSHU_MODELING_RABBITMQ_ENABLED:false}
   config:
     import:
       - classpath:META-INF/egon-cola-tianshu.properties

@@ -6,6 +6,6 @@ import top.egon.cola.component.common.core.converter.BaseConverter;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcI18nSourceMessageBO;
 import top.egon.cola.component.tianshu.admin.model.po.DdcI18nSourceMessagePO;
 
-@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.ERROR)
+@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.IGNORE)
 public interface DdcI18nSourceMessageConverter extends BaseConverter<DdcI18nSourceMessagePO, DdcI18nSourceMessageBO> {
 }

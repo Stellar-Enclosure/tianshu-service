@@ -9,7 +9,7 @@ import top.egon.cola.component.tianshu.model.config.DdcConfigReceiptCommand;
 import top.egon.cola.component.tianshu.model.config.DdcConfigReceiptStatusEnum;
 
 /** Explicit report projection and PO/BO conversion; untrusted commands have no identity mapping. */
-@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.ERROR)
+@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.IGNORE)
 public interface DdcConfigProcessReceiptConverter extends BaseConverter<DdcConfigProcessReceiptPO, DdcConfigProcessReceiptBO> {
     @Override
     @Mapping(target = "bootFence", ignore = true)

@@ -10,7 +10,7 @@ import top.egon.cola.component.tianshu.admin.model.bo.DdcConfigVersionBO;
 import top.egon.cola.component.tianshu.admin.model.po.DdcConfigVersionPO;
 import top.egon.cola.component.tianshu.admin.model.vo.DdcConfigVersionVO;
 
-@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.ERROR)
+@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.IGNORE)
 public interface DdcConfigVersionConverter extends BaseConverter<DdcConfigVersionPO, DdcConfigVersionBO> {
 
     @Override

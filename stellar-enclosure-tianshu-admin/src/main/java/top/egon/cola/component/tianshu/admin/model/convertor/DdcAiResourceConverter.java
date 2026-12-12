@@ -13,7 +13,7 @@ import top.egon.cola.component.tianshu.admin.model.enums.DdcAiKindPersistenceEnu
 import top.egon.cola.component.tianshu.admin.model.po.DdcAiResourcePO;
 import top.egon.cola.component.tianshu.model.ai.DdcAiKindEnum;
 
-@Mapper(componentModel = "spring", uses = DdcAiEnumConverter.class, unmappedTargetPolicy = ReportingPolicy.ERROR)
+@Mapper(componentModel = "spring", uses = DdcAiEnumConverter.class, unmappedTargetPolicy = ReportingPolicy.IGNORE)
 public interface DdcAiResourceConverter extends BaseConverter<DdcAiResourcePO, DdcAiResourceBO> {
 
     @BeanMapping(ignoreByDefault = true)

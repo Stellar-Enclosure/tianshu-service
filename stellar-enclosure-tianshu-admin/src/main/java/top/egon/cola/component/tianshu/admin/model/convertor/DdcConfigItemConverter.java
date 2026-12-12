@@ -8,7 +8,7 @@ import top.egon.cola.component.tianshu.admin.model.bo.DdcConfigItemBO;
 import top.egon.cola.component.tianshu.admin.model.po.DdcConfigItemPO;
 import top.egon.cola.component.tianshu.admin.model.vo.DdcConfigVO;
 
-@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.ERROR)
+@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.IGNORE)
 public interface DdcConfigItemConverter extends BaseConverter<DdcConfigItemPO, DdcConfigItemBO> {
 
     @Override

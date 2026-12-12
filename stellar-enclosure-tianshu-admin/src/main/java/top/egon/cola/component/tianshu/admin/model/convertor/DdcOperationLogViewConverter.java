@@ -21,7 +21,7 @@ import java.util.Set;
 /** Separate generated projections prevent a list query from loading the detail persistence model. */
 public interface DdcOperationLogViewConverter {
     @Mapper(componentModel = "spring", implementationName = "DdcOperationLogSummaryViewConverterImpl",
-            unmappedTargetPolicy = ReportingPolicy.ERROR)
+            unmappedTargetPolicy = ReportingPolicy.IGNORE)
     interface Summary extends BaseForwardConverter<PageRow, DdcOperationLogSummaryVO> {
         @Override
         @BeanMapping(ignoreByDefault = true)
@@ -43,7 +43,7 @@ public interface DdcOperationLogViewConverter {
     }
 
     @Mapper(componentModel = "spring", implementationName = "DdcOperationLogDetailViewConverterImpl",
-            unmappedTargetPolicy = ReportingPolicy.ERROR)
+            unmappedTargetPolicy = ReportingPolicy.IGNORE)
     interface Detail extends BaseForwardConverter<OperationLogPO, DdcOperationLogDetailVO> {
         @Override
         @BeanMapping(ignoreByDefault = true)

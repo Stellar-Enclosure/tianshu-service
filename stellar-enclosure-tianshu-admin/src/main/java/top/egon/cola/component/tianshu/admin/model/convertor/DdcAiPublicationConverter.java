@@ -11,7 +11,7 @@ import top.egon.cola.component.tianshu.admin.model.enums.DdcAiPublicationOperati
 import top.egon.cola.component.tianshu.admin.model.po.DdcAiPublicationPO;
 import top.egon.cola.component.tianshu.admin.model.vo.DdcAiPublicationResult;
 
-@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.ERROR)
+@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.IGNORE)
 public interface DdcAiPublicationConverter extends BaseConverter<DdcAiPublicationPO, DdcAiPublicationBO> {
 
     @BeanMapping(ignoreByDefault = true)

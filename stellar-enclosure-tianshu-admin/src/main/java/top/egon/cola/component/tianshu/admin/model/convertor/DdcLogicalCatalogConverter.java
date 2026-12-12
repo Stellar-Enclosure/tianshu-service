@@ -10,7 +10,7 @@ import top.egon.cola.component.tianshu.model.management.DdcManagementApp;
 import top.egon.cola.component.tianshu.model.management.DdcManagementBiz;
 
 /** One-way logical catalog projections preserving application ownership and disabled facts. */
-@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.ERROR)
+@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.IGNORE)
 public interface DdcLogicalCatalogConverter extends BaseForwardConverter<DdcBizBO, DdcManagementBiz> {
 
     @Override

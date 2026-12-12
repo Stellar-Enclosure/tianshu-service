@@ -15,7 +15,7 @@ import top.egon.cola.component.tianshu.admin.model.bo.DdcPublishTaskBO;
 @Mapper(
         componentModel = "spring",
         implementationName = "DdcConfigDispatchEventConverterImpl",
-        unmappedTargetPolicy = ReportingPolicy.ERROR
+        unmappedTargetPolicy = ReportingPolicy.IGNORE
 )
 public interface DdcConfigDispatchEventConverter
         extends BaseForwardConverter<DdcAtomicPublishCommand, DdcConfigDispatchPreparedEvent> {

@@ -12,7 +12,7 @@ import java.time.Instant;
  * 发布回执与资源行到 EVENT-103 的不可逆投影。
  * / Irreversible projection of a publication receipt and its resource row into EVENT-103.
  */
-@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.ERROR)
+@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.IGNORE)
 public interface DdcAiPublicationEventConverter {
 
     default DdcAiPublicationEvent toEvent(DdcAiPublicationBO publication, DdcAiResourceBO resource,

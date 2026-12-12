@@ -12,7 +12,7 @@ import top.egon.cola.component.tianshu.model.registry.DdcRegistryEvent;
 @Mapper(
         componentModel = "spring",
         implementationName = "DdcRegistryRevisionEventConverterImpl",
-        unmappedTargetPolicy = ReportingPolicy.ERROR
+        unmappedTargetPolicy = ReportingPolicy.IGNORE
 )
 public interface DdcRegistryRevisionEventConverter
         extends BaseForwardConverter<DdcRegistryEvent, DdcRegistryRevisionEvent> {

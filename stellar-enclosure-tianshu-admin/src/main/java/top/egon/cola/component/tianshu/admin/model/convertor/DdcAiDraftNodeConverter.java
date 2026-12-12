@@ -9,7 +9,7 @@ import top.egon.cola.component.tianshu.admin.model.bo.DdcAiDraftNodeBO;
 import top.egon.cola.component.tianshu.admin.model.po.DdcAiDraftNodePO;
 import top.egon.cola.component.tianshu.model.ai.DdcAiNodeDTO;
 
-@Mapper(componentModel = "spring", uses = DdcAiEnumConverter.class, unmappedTargetPolicy = ReportingPolicy.ERROR)
+@Mapper(componentModel = "spring", uses = DdcAiEnumConverter.class, unmappedTargetPolicy = ReportingPolicy.IGNORE)
 public interface DdcAiDraftNodeConverter extends BaseConverter<DdcAiDraftNodePO, DdcAiDraftNodeBO> {
 
     @BeanMapping(ignoreByDefault = true)

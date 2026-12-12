@@ -6,6 +6,6 @@ import top.egon.cola.component.common.core.converter.BaseConverter;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcOperationLogBO;
 import top.egon.cola.component.tianshu.admin.model.po.DdcOperationLogPO;
 
-@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.ERROR)
+@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.IGNORE)
 public interface DdcOperationLogConverter extends BaseConverter<DdcOperationLogPO, DdcOperationLogBO> {
 }

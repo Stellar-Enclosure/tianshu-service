@@ -11,7 +11,7 @@ import top.egon.cola.component.tianshu.admin.model.dto.DdcAiVersionSummaryDTO;
 import top.egon.cola.component.tianshu.admin.model.po.DdcAiVersionPO;
 import top.egon.cola.component.tianshu.model.ai.DdcAiKindEnum;
 
-@Mapper(componentModel = "spring", uses = DdcAiEnumConverter.class, unmappedTargetPolicy = ReportingPolicy.ERROR)
+@Mapper(componentModel = "spring", uses = DdcAiEnumConverter.class, unmappedTargetPolicy = ReportingPolicy.IGNORE)
 public interface DdcAiVersionConverter extends BaseConverter<DdcAiVersionPO, DdcAiVersionBO> {
 
     @BeanMapping(ignoreByDefault = true)

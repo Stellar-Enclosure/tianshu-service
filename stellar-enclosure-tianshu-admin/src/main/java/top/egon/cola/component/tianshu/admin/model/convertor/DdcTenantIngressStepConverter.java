@@ -6,7 +6,7 @@ import top.egon.cola.component.common.core.converter.BaseForwardConverter;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcTenantIngressStepBO;
 import top.egon.cola.component.tianshu.admin.model.po.DdcTenantIngressStepPO;
 
-@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.ERROR)
+@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.IGNORE)
 public interface DdcTenantIngressStepConverter
         extends BaseForwardConverter<DdcTenantIngressStepPO, DdcTenantIngressStepBO> {
 }

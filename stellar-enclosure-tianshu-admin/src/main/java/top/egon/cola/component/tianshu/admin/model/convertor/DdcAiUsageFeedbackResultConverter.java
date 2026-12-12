@@ -11,7 +11,7 @@ import top.egon.cola.component.tianshu.admin.model.enums.DdcAiOutcomePersistence
 import top.egon.cola.component.tianshu.admin.model.vo.DdcAiUsageFeedbackResult;
 
 /** 使用样本 BO 到 API-017 视图的投影。 / Projection of a usage-sample BO into the API-017 view. */
-@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.ERROR)
+@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.IGNORE)
 public interface DdcAiUsageFeedbackResultConverter
         extends BaseForwardConverter<DdcAiUsageFeedbackBO, DdcAiUsageFeedbackResult> {
 

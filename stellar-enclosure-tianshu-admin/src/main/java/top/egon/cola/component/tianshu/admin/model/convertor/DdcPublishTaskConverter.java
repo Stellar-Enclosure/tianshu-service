@@ -9,7 +9,7 @@ import top.egon.cola.component.common.core.converter.BaseConverter;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcPublishTaskBO;
 import top.egon.cola.component.tianshu.admin.model.po.DdcPublishTaskPO;
 
-@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.ERROR)
+@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.IGNORE)
 public interface DdcPublishTaskConverter extends BaseConverter<DdcPublishTaskPO, DdcPublishTaskBO> {
     @Override
     @Mapping(target = "platformEvidence", source = "platformEvidence", qualifiedByName = "copyPlatformEvidence")

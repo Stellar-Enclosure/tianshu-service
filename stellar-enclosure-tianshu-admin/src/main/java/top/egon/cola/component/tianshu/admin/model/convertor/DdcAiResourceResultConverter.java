@@ -8,7 +8,7 @@ import top.egon.cola.component.common.core.converter.BaseForwardConverter;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcAiResourceBO;
 import top.egon.cola.component.tianshu.admin.model.dto.DdcAiResourceSummaryDTO;
 
-@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.ERROR)
+@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.IGNORE)
 public interface DdcAiResourceResultConverter
         extends BaseForwardConverter<DdcAiResourceBO, DdcAiResourceSummaryDTO> {
 

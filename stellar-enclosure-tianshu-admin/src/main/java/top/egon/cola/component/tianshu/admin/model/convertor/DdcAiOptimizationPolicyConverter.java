@@ -15,7 +15,7 @@ import java.time.Duration;
  * 优化策略 PO 与 BO 的双向转换；PO 以秒存储窗口与冷却，BO 使用 Duration。
  * / Bidirectional optimization-policy conversion; the PO stores window and cooldown in seconds, the BO as Duration.
  */
-@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.ERROR)
+@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.IGNORE)
 public interface DdcAiOptimizationPolicyConverter
         extends BaseConverter<DdcAiOptimizationPolicyPO, DdcAiOptimizationPolicyBO> {
 

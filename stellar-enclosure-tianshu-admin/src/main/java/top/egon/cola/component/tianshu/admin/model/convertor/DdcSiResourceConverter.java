@@ -31,7 +31,7 @@ import java.util.Map;
 
 /** SI 资源、版本、绑定与依赖边 PO <-> BO <-> 跨仓 Descriptor 双向 MapStruct 转换器。 */
 @Mapper(componentModel = "spring", uses = DdcSiEnumConverter.class,
-        imports = DdcSiLifecycleStatusEnum.class, unmappedTargetPolicy = ReportingPolicy.ERROR)
+        imports = DdcSiLifecycleStatusEnum.class, unmappedTargetPolicy = ReportingPolicy.IGNORE)
 public interface DdcSiResourceConverter extends BaseConverter<DdcSiResourcePO, DdcSiResourceBO> {
 
     ObjectMapper SHARED_JSON = new ObjectMapper();

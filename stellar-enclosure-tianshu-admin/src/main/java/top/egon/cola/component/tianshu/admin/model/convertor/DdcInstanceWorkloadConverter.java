@@ -9,7 +9,7 @@ import top.egon.cola.component.tianshu.admin.kubernetes.DdcKubernetesObservation
 import top.egon.cola.component.tianshu.admin.model.vo.DdcInstanceWorkloadVO;
 import top.egon.cola.component.tianshu.admin.model.vo.DdcInstanceWorkloadVO.PodVO;
 
-@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.ERROR)
+@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.IGNORE)
 public interface DdcInstanceWorkloadConverter extends BaseForwardConverter<WorkloadViewVO, DdcInstanceWorkloadVO> {
 
     @Override

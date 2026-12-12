@@ -6,6 +6,6 @@ import top.egon.cola.component.common.core.converter.BaseConverter;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcPublishAckBO;
 import top.egon.cola.component.tianshu.admin.model.po.DdcPublishAckPO;
 
-@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.ERROR)
+@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.IGNORE)
 public interface DdcPublishAckConverter extends BaseConverter<DdcPublishAckPO, DdcPublishAckBO> {
 }

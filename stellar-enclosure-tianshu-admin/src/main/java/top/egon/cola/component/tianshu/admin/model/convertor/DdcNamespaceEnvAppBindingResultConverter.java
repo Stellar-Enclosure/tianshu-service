@@ -7,7 +7,7 @@ import top.egon.cola.component.common.core.converter.BaseForwardConverter;
 import top.egon.cola.component.tianshu.admin.model.bo.DdcNamespaceEnvAppBindingBO;
 import top.egon.cola.component.tianshu.admin.model.vo.DdcNamespaceEnvAppBindingResult;
 
-@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.ERROR)
+@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.IGNORE)
 public interface DdcNamespaceEnvAppBindingResultConverter
         extends BaseForwardConverter<DdcNamespaceEnvAppBindingBO, DdcNamespaceEnvAppBindingResult> {
 
