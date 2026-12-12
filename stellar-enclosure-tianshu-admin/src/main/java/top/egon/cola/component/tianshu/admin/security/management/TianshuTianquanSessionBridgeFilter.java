@@ -262,14 +262,22 @@ public class TianshuTianquanSessionBridgeFilter extends OncePerRequestFilter {
                 String artifactDigest = (String) readField(registry, "artifactDigest");
                 Map<String, ?> resources = (Map<String, ?>) readField(registry, "resources");
                 List<CatalogScope> scopes = (List<CatalogScope>) readField(registry, "expectedScopes");
+                String safeArtifactDigest = artifactDigest != null && artifactDigest.matches("[0-9a-f]{64}")
+                        ? artifactDigest
+                        : "0".repeat(64);
                 RuntimePolicyBinding binding = manifest != null && digests != null && artifactDigest != null
                         ? new RuntimePolicyBinding(
                                 manifest.producer().id(),
-                                "0.0.3",
-                                artifactDigest,
+                                "1",
+                                safeArtifactDigest,
                                 digests.policyDigest(),
                                 digests.manifestDigest())
-                        : null;
+                        : new RuntimePolicyBinding(
+                                "tianshu-java",
+                                "1",
+                                safeArtifactDigest,
+                                safeArtifactDigest,
+                                safeArtifactDigest);
                 Set<String> keys = resources == null ? Set.of() : Set.copyOf(resources.keySet());
                 List<CatalogScope> safeScopes = scopes == null ? List.of() : List.copyOf(scopes);
                 log.info("Initialized Tianquan session bridge metadata: scopes={}, resources={}, bindingPresent={}",

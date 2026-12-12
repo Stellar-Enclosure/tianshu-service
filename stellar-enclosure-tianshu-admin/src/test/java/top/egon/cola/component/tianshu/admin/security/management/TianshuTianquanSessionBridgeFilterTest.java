@@ -38,6 +38,19 @@ class TianshuTianquanSessionBridgeFilterTest {
                 Set.of(),
                 Set.of(),
                 false);
+        registry.registerRuntimeResource(new top.egon.cola.platform.tianquan.jianshen.contract.permission.PermissionManifest.ResourceDefinition(
+                "tianshu.api.biz.page",
+                top.egon.cola.platform.tianquan.jianshen.contract.permission.ResourceType.API,
+                java.util.Map.of("runtimeKey", "tianshu.api.biz.page"),
+                top.egon.cola.platform.tianquan.jianshen.contract.permission.ResourceAccess.PROTECTED,
+                new top.egon.cola.platform.tianquan.jianshen.contract.permission.PermissionRequirement(
+                        top.egon.cola.platform.tianquan.jianshen.contract.permission.PermissionMode.ALL,
+                        List.of("TIANSHU_READ")),
+                null,
+                List.of(top.egon.cola.platform.tianquan.jianshen.contract.permission.PermissionManifest.PrincipalType.USER),
+                List.of(),
+                new top.egon.cola.platform.tianquan.jianshen.contract.permission.PermissionManifest.I18nReference("tianshu.permissions", "api.biz.page"),
+                top.egon.cola.platform.tianquan.jianshen.contract.permission.DefinitionLifecycle.ACTIVE));
         TianshuModelingActorResolver resolver = req ->
                 new TianshuModelingActor(1L, "control", true, 1001L, "stellar-tester", Set.of("tianshu"));
 
@@ -68,11 +81,12 @@ class TianshuTianquanSessionBridgeFilterTest {
                 assertThat(auth.isAuthenticated()).isTrue();
                 Rbac3UserDetails user = (Rbac3UserDetails) auth.getPrincipal();
                 capturedUser.set(user);
-                // Exercise the EXACT runtime SingleFlightSnapshotLoader.load(identity) path with VerifiedUserTokenCarrier
+                // Exercise the EXACT runtime SingleFlightSnapshotLoader.load(identity) + PermissionExecutionGuard.require path
                 var loadedSnapshot = loader.load(user.identity());
                 assertThat(loadedSnapshot).isSameAs(user.snapshot());
                 registry.requireActive(loadedSnapshot, "tianshu.api.biz.page");
-                assertThat(guard).isNotNull();
+                var authorizedUser = guard.require("tianshu.api.biz.page");
+                assertThat(authorizedUser.tenantId()).isEqualTo("1");
             } finally {
                 org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
             }
