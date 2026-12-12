@@ -51,26 +51,31 @@ class TianshuTianquanSessionBridgeFilterTest {
                 (sys, id) -> { throw new AssertionError("Should not invoke legacy jianshen HTTP client for Tianquan session"); };
         var wrapped = (top.egon.cola.platform.tianquan.jianshen.starter.client.Rbac3AuthorizationClient)
                 bpp.postProcessAfterInitialization(failingDelegate, "tenantAwareRbac3AuthorizationClient");
+        var loader = new top.egon.cola.platform.tianquan.jianshen.starter.cache.SingleFlightSnapshotLoader(
+                wrapped, "tianshu", java.time.Duration.ofSeconds(10), 100, Clock.systemUTC());
+        var guard = new top.egon.cola.platform.tianquan.jianshen.starter.permission.PermissionExecutionGuard(
+                registry, new top.egon.cola.platform.tianquan.jianshen.starter.security.CurrentRbac3User(), loader);
 
         java.util.concurrent.atomic.AtomicReference<Rbac3UserDetails> capturedUser = new java.util.concurrent.atomic.AtomicReference<>();
         java.util.concurrent.atomic.AtomicReference<String> capturedAuthHeader = new java.util.concurrent.atomic.AtomicReference<>("UNSET");
         filter.doFilter(request, response, (req, res) -> {
-            capturedAuthHeader.set(((jakarta.servlet.http.HttpServletRequest) req).getHeader(HttpHeaders.AUTHORIZATION));
-            var auth = SecurityContextHolder.getContext().getAuthentication();
-            assertThat(auth).isNotNull();
-            assertThat(auth.isAuthenticated()).isTrue();
-            Rbac3UserDetails user = (Rbac3UserDetails) auth.getPrincipal();
-            capturedUser.set(user);
-            // Simulate SingleFlightSnapshotLoader fetching on a worker thread where SecurityContextHolder is empty
-            var workerSnapshot = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
-                try {
-                    return wrapped.fetch("tianshu", user.identity());
-                } catch (InterruptedException e) {
-                    throw new RuntimeException(e);
-                }
-            }).join();
-            assertThat(workerSnapshot).isSameAs(user.snapshot());
-            registry.requireActive(workerSnapshot, "tianshu.api.biz.page");
+            org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+                    new org.springframework.web.context.request.ServletRequestAttributes((jakarta.servlet.http.HttpServletRequest) req));
+            try {
+                capturedAuthHeader.set(((jakarta.servlet.http.HttpServletRequest) req).getHeader(HttpHeaders.AUTHORIZATION));
+                var auth = SecurityContextHolder.getContext().getAuthentication();
+                assertThat(auth).isNotNull();
+                assertThat(auth.isAuthenticated()).isTrue();
+                Rbac3UserDetails user = (Rbac3UserDetails) auth.getPrincipal();
+                capturedUser.set(user);
+                // Exercise the EXACT runtime SingleFlightSnapshotLoader.load(identity) path with VerifiedUserTokenCarrier
+                var loadedSnapshot = loader.load(user.identity());
+                assertThat(loadedSnapshot).isSameAs(user.snapshot());
+                registry.requireActive(loadedSnapshot, "tianshu.api.biz.page");
+                assertThat(guard).isNotNull();
+            } finally {
+                org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
+            }
         });
 
         assertThat(response.getStatus()).isEqualTo(200);

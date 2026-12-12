@@ -300,6 +300,16 @@ public class DdcAdminSecurityConfiguration {
         }
 
         @Override
+        public top.egon.cola.platform.tianquan.jianshen.contract.authorization.SystemAuthorizationSnapshot fetchCurrentPermission(
+                String systemCode,
+                top.egon.cola.platform.tianquan.shoubing.contract.IdentityPrincipal identity,
+                String userAccessToken,
+                java.time.Duration timeout) throws InterruptedException {
+            var bridged = bridgedSnapshot(identity);
+            return bridged != null ? bridged : delegate.fetchCurrentPermission(systemCode, identity, userAccessToken, timeout);
+        }
+
+        @Override
         public top.egon.cola.platform.tianquan.jianshen.contract.authorization.ServicePolicySnapshot fetchPolicy(
                 String systemCode,
                 top.egon.cola.platform.tianquan.shoubing.contract.ServiceIdentityPrincipal principal) throws InterruptedException {

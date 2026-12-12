@@ -201,13 +201,17 @@ public class TianshuTianquanSessionBridgeFilter extends OncePerRequestFilter {
         SecurityContextHolder.getContext().setAuthentication(auth);
 
         // Hide Authorization header from downstream legacy IdpBearerAuthenticationFilter so it
-        // does not reject the opaque Tianquan token as JWT_INVALID.
+        // does not reject the opaque Tianquan token as JWT_INVALID, while exposing the verified
+        // bearer token via VerifiedUserTokenCarrier for AuthorizationSnapshotLoader.requireProof().
+        String rawBearer = request.getHeader(HttpHeaders.AUTHORIZATION).substring(7).trim();
         HttpServletRequest sanitized = new AuthorizationStrippedRequestWrapper(request);
+        top.egon.cola.platform.tianquan.shoubing.starter.security.VerifiedUserTokenCarrier.set(sanitized, rawBearer);
         ACTIVE_BRIDGED_SNAPSHOTS.put(tokenId, snapshot);
         try {
             filterChain.doFilter(sanitized, response);
         } finally {
             ACTIVE_BRIDGED_SNAPSHOTS.remove(tokenId);
+            top.egon.cola.platform.tianquan.shoubing.starter.security.VerifiedUserTokenCarrier.clear(sanitized);
         }
     }
 
