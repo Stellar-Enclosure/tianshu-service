@@ -223,7 +223,14 @@ public class TianshuTianquanSessionBridgeFilter extends OncePerRequestFilter {
                         return scope;
                     }
                 }
-                return expectedScopes.getFirst();
+                CatalogScope template = expectedScopes.getFirst();
+                return new CatalogScope(
+                        template.catalogScopeId(),
+                        tenantId,
+                        template.businessCode(),
+                        template.applicationCode(),
+                        template.namespaceCode(),
+                        template.environment());
             }
             return new CatalogScope("1", tenantId, "xingyuan", "tianshu", "default", "test");
         }
