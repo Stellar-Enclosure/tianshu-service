@@ -105,7 +105,15 @@ class TianquanHttpModelingActorResolver implements TianshuModelingActorResolver 
             boolean superAdmin = Boolean.TRUE.equals(data.get("superAdmin"));
             Long userId = data.get("userId") instanceof Number n ? n.longValue() : null;
             String username = data.get("username") == null ? "" : String.valueOf(data.get("username"));
-            return new TianshuModelingActor(tenantId, tenantCode, superAdmin, userId, username);
+            java.util.LinkedHashSet<String> apps = new java.util.LinkedHashSet<>();
+            if (data.get("subscribedApps") instanceof java.util.Collection<?> rawApps) {
+                for (Object item : rawApps) {
+                    if (item != null && !String.valueOf(item).isBlank()) {
+                        apps.add(String.valueOf(item).trim());
+                    }
+                }
+            }
+            return new TianshuModelingActor(tenantId, tenantCode, superAdmin, userId, username, apps);
         } catch (TianshuModelingException ex) {
             throw ex;
         } catch (Exception ex) {

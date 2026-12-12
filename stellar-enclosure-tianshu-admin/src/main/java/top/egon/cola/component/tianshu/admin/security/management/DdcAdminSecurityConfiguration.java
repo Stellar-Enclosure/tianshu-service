@@ -76,6 +76,7 @@ public class DdcAdminSecurityConfiguration {
             ObjectProvider<IdpBearerAuthenticationFilter> idpFilters,
             ObjectProvider<Rbac3BearerAuthenticationFilter> rbac3Filters,
             ObjectProvider<Rbac3StarterProperties> rbac3Properties,
+            ObjectProvider<top.egon.cola.component.tianshu.admin.modeling.TianshuModelingActorResolver> tianquanActorResolvers,
             @Qualifier("idpSecurityObservationFilter") ObjectProvider<top.egon.cola.platform.tianquan.shoubing.starter.security.IdpSecurityObservationFilter> observations)
             throws Exception {
         IdpBearerAuthenticationFilter idpFilter = idpFilters.getIfAvailable();
@@ -203,6 +204,10 @@ public class DdcAdminSecurityConfiguration {
                 );
         if (idpFilter != null && rbac3Filter != null) {
             http.addFilterBefore(idpFilter, AnonymousAuthenticationFilter.class);
+            var tianquanActorResolver = tianquanActorResolvers.getIfAvailable();
+            if (tianquanActorResolver != null) {
+                http.addFilterBefore(new TianshuTianquanSessionBridgeFilter(tianquanActorResolver), IdpBearerAuthenticationFilter.class);
+            }
             http.addFilterAfter(rbac3Filter, IdpBearerAuthenticationFilter.class);
             var observation = observations.getIfAvailable();
             if (observation != null) { http.addFilterBefore(observation, IdpBearerAuthenticationFilter.class); }
