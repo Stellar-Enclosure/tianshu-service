@@ -154,7 +154,7 @@ public class TianshuTianquanSessionBridgeFilter extends OncePerRequestFilter {
 
         CatalogScope catalogScope = registryMetadata.resolveScope(tenantId);
         EffectivePermissionSnapshot permissionSnapshot = new EffectivePermissionSnapshot(
-                "tianquan-session",
+                "https://tianquan.stellar.internal/tenants/" + tenantId,
                 subject,
                 catalogScope,
                 "1",
