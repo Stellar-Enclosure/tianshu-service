@@ -63,5 +63,15 @@ class TianshuTianquanSessionBridgeFilterTest {
         assertThat(user.snapshot().permissionSnapshot().catalogScope().tenantId()).isEqualTo("1");
         assertThat(user.snapshot().permissionSnapshot().catalogScope().catalogScopeId()).isEqualTo("81000001");
         registry.requireActive(user.snapshot(), "tianshu.api.biz.page");
+
+        // Verify PriorityOrdered BeanPostProcessor wraps Rbac3AuthorizationClient and short-circuits fetch
+        var bpp = DdcAdminSecurityConfiguration.tianquanSessionRbac3ClientPostProcessor();
+        assertThat(bpp.getOrder()).isEqualTo(org.springframework.core.Ordered.HIGHEST_PRECEDENCE);
+        top.egon.cola.platform.tianquan.jianshen.starter.client.Rbac3AuthorizationClient failingDelegate =
+                (sys, id) -> { throw new AssertionError("Should not invoke legacy jianshen HTTP client for Tianquan session"); };
+        var wrapped = (top.egon.cola.platform.tianquan.jianshen.starter.client.Rbac3AuthorizationClient)
+                bpp.postProcessAfterInitialization(failingDelegate, "tenantAwareRbac3AuthorizationClient");
+        var fetched = wrapped.fetch("tianshu", user.identity());
+        assertThat(fetched).isSameAs(user.snapshot());
     }
 }

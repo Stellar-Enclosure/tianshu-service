@@ -227,17 +227,31 @@ public class DdcAdminSecurityConfiguration {
     }
 
     @Bean("tianquanSessionRbac3ClientPostProcessor")
-    static org.springframework.beans.factory.config.BeanPostProcessor tianquanSessionRbac3ClientPostProcessor() {
-        return new org.springframework.beans.factory.config.BeanPostProcessor() {
-            @Override
-            public Object postProcessAfterInitialization(Object bean, String beanName) {
-                if (bean instanceof top.egon.cola.platform.tianquan.jianshen.starter.client.Rbac3AuthorizationClient delegate
-                        && !(bean instanceof TianquanSessionAwareRbac3Client)) {
-                    return new TianquanSessionAwareRbac3Client(delegate);
-                }
-                return bean;
+    @org.springframework.context.annotation.Role(org.springframework.beans.factory.config.BeanDefinition.ROLE_INFRASTRUCTURE)
+    static TianquanSessionRbac3ClientPostProcessor tianquanSessionRbac3ClientPostProcessor() {
+        return new TianquanSessionRbac3ClientPostProcessor();
+    }
+
+    static final class TianquanSessionRbac3ClientPostProcessor
+            implements org.springframework.beans.factory.config.BeanPostProcessor,
+            org.springframework.core.PriorityOrdered {
+        private static final org.slf4j.Logger LOG =
+                org.slf4j.LoggerFactory.getLogger(TianquanSessionRbac3ClientPostProcessor.class);
+
+        @Override
+        public int getOrder() {
+            return org.springframework.core.Ordered.HIGHEST_PRECEDENCE;
+        }
+
+        @Override
+        public Object postProcessAfterInitialization(Object bean, String beanName) {
+            if (bean instanceof top.egon.cola.platform.tianquan.jianshen.starter.client.Rbac3AuthorizationClient delegate
+                    && !(bean instanceof TianquanSessionAwareRbac3Client)) {
+                LOG.info("Wrapped Rbac3AuthorizationClient [{}] with TianquanSessionAwareRbac3Client", beanName);
+                return new TianquanSessionAwareRbac3Client(delegate);
             }
-        };
+            return bean;
+        }
     }
 
     private static final class TianquanSessionAwareRbac3Client
