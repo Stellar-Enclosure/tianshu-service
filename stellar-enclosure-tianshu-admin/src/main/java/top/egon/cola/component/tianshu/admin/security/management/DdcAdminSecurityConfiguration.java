@@ -269,6 +269,10 @@ public class DdcAdminSecurityConfiguration {
                     || !identity.tokenId().startsWith(TianshuTianquanSessionBridgeFilter.TOKEN_ID_PREFIX)) {
                 return null;
             }
+            var snapshot = TianshuTianquanSessionBridgeFilter.getBridgedSnapshot(identity.tokenId());
+            if (snapshot != null) {
+                return snapshot;
+            }
             var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
             if (auth != null && auth.isAuthenticated()
                     && auth.getPrincipal() instanceof top.egon.cola.platform.tianquan.jianshen.starter.security.Rbac3UserDetails user

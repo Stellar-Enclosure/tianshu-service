@@ -51,6 +51,12 @@ import java.util.Set;
 public class TianshuTianquanSessionBridgeFilter extends OncePerRequestFilter {
 
     public static final String TOKEN_ID_PREFIX = "tq-session-";
+    private static final java.util.concurrent.ConcurrentHashMap<String, SystemAuthorizationSnapshot> ACTIVE_BRIDGED_SNAPSHOTS =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    public static SystemAuthorizationSnapshot getBridgedSnapshot(String tokenId) {
+        return tokenId == null ? null : ACTIVE_BRIDGED_SNAPSHOTS.get(tokenId);
+    }
 
     private static final Set<String> TIANSHU_PERMISSIONS = Set.of(
             DdcPermissionCodes.READ,
@@ -142,10 +148,11 @@ public class TianshuTianquanSessionBridgeFilter extends OncePerRequestFilter {
         Instant now = Instant.now();
         Instant expiresAt = now.plusSeconds(3600);
 
+        String tokenId = TOKEN_ID_PREFIX + tenantId + "-" + java.util.UUID.randomUUID();
         IdentityPrincipal identity = new IdentityPrincipal(
                 subject,
                 tenantId,
-                TOKEN_ID_PREFIX + tenantId + "-" + subject,
+                tokenId,
                 Set.of("tianshu"),
                 now,
                 expiresAt,
@@ -196,7 +203,12 @@ public class TianshuTianquanSessionBridgeFilter extends OncePerRequestFilter {
         // Hide Authorization header from downstream legacy IdpBearerAuthenticationFilter so it
         // does not reject the opaque Tianquan token as JWT_INVALID.
         HttpServletRequest sanitized = new AuthorizationStrippedRequestWrapper(request);
-        filterChain.doFilter(sanitized, response);
+        ACTIVE_BRIDGED_SNAPSHOTS.put(tokenId, snapshot);
+        try {
+            filterChain.doFilter(sanitized, response);
+        } finally {
+            ACTIVE_BRIDGED_SNAPSHOTS.remove(tokenId);
+        }
     }
 
     private void writeError(HttpServletResponse response, int status, String message) throws IOException {

@@ -45,33 +45,43 @@ class TianshuTianquanSessionBridgeFilterTest {
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/tianshu/bizs/page");
         request.addHeader(HttpHeaders.AUTHORIZATION, "Bearer tq_opaque_test_token");
         MockHttpServletResponse response = new MockHttpServletResponse();
-        MockFilterChain chain = new MockFilterChain();
-
-        filter.doFilter(request, response, chain);
-
-        assertThat(response.getStatus()).isEqualTo(200);
-        assertThat(chain.getRequest()).isNotNull();
-        assertThat(((jakarta.servlet.http.HttpServletRequest) chain.getRequest()).getHeader(HttpHeaders.AUTHORIZATION)).isNull();
-        var auth = SecurityContextHolder.getContext().getAuthentication();
-        assertThat(auth).isNotNull();
-        assertThat(auth.isAuthenticated()).isTrue();
-        assertThat(auth.getPrincipal()).isInstanceOf(Rbac3UserDetails.class);
-
-        Rbac3UserDetails user = (Rbac3UserDetails) auth.getPrincipal();
-        assertThat(user.tenantId()).isEqualTo("1");
-        assertThat(user.identitySub()).isEqualTo("stellar-tester");
-        assertThat(user.snapshot().permissionSnapshot().catalogScope().tenantId()).isEqualTo("1");
-        assertThat(user.snapshot().permissionSnapshot().catalogScope().catalogScopeId()).isEqualTo("81000001");
-        registry.requireActive(user.snapshot(), "tianshu.api.biz.page");
-
-        // Verify PriorityOrdered BeanPostProcessor wraps Rbac3AuthorizationClient and short-circuits fetch
         var bpp = DdcAdminSecurityConfiguration.tianquanSessionRbac3ClientPostProcessor();
         assertThat(bpp.getOrder()).isEqualTo(org.springframework.core.Ordered.HIGHEST_PRECEDENCE);
         top.egon.cola.platform.tianquan.jianshen.starter.client.Rbac3AuthorizationClient failingDelegate =
                 (sys, id) -> { throw new AssertionError("Should not invoke legacy jianshen HTTP client for Tianquan session"); };
         var wrapped = (top.egon.cola.platform.tianquan.jianshen.starter.client.Rbac3AuthorizationClient)
                 bpp.postProcessAfterInitialization(failingDelegate, "tenantAwareRbac3AuthorizationClient");
-        var fetched = wrapped.fetch("tianshu", user.identity());
-        assertThat(fetched).isSameAs(user.snapshot());
+
+        java.util.concurrent.atomic.AtomicReference<Rbac3UserDetails> capturedUser = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicReference<String> capturedAuthHeader = new java.util.concurrent.atomic.AtomicReference<>("UNSET");
+        filter.doFilter(request, response, (req, res) -> {
+            capturedAuthHeader.set(((jakarta.servlet.http.HttpServletRequest) req).getHeader(HttpHeaders.AUTHORIZATION));
+            var auth = SecurityContextHolder.getContext().getAuthentication();
+            assertThat(auth).isNotNull();
+            assertThat(auth.isAuthenticated()).isTrue();
+            Rbac3UserDetails user = (Rbac3UserDetails) auth.getPrincipal();
+            capturedUser.set(user);
+            // Simulate SingleFlightSnapshotLoader fetching on a worker thread where SecurityContextHolder is empty
+            var workerSnapshot = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+                try {
+                    return wrapped.fetch("tianshu", user.identity());
+                } catch (InterruptedException e) {
+                    throw new RuntimeException(e);
+                }
+            }).join();
+            assertThat(workerSnapshot).isSameAs(user.snapshot());
+            registry.requireActive(workerSnapshot, "tianshu.api.biz.page");
+        });
+
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(capturedAuthHeader.get()).isNull();
+        Rbac3UserDetails user = capturedUser.get();
+        assertThat(user).isNotNull();
+        assertThat(user.tenantId()).isEqualTo("1");
+        assertThat(user.identitySub()).isEqualTo("stellar-tester");
+        assertThat(user.snapshot().permissionSnapshot().catalogScope().tenantId()).isEqualTo("1");
+        assertThat(user.snapshot().permissionSnapshot().catalogScope().catalogScopeId()).isEqualTo("81000001");
+        // Verify cleaned up after filter finishes
+        assertThat(TianshuTianquanSessionBridgeFilter.getBridgedSnapshot(user.identity().tokenId())).isNull();
     }
 }
