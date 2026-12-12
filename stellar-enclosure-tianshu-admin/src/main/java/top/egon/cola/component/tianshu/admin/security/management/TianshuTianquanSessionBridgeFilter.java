@@ -18,12 +18,20 @@ import top.egon.cola.component.tianshu.admin.modeling.TianshuModelingActor;
 import top.egon.cola.component.tianshu.admin.modeling.TianshuModelingActorResolver;
 import top.egon.cola.component.tianshu.admin.modeling.TianshuModelingException;
 import top.egon.cola.component.tianshu.admin.permission.DdcPermissionCodes;
+import top.egon.cola.platform.tianquan.jianshen.contract.authorization.ActiveRoleDescriptor;
+import top.egon.cola.platform.tianquan.jianshen.contract.authorization.RuntimePolicyBinding;
 import top.egon.cola.platform.tianquan.jianshen.contract.authorization.SystemAuthorizationSnapshot;
+import top.egon.cola.platform.tianquan.jianshen.contract.permission.CatalogScope;
+import top.egon.cola.platform.tianquan.jianshen.contract.permission.EffectivePermissionSnapshot;
+import top.egon.cola.platform.tianquan.jianshen.contract.permission.ManifestDigests;
+import top.egon.cola.platform.tianquan.jianshen.contract.permission.PermissionManifest;
+import top.egon.cola.platform.tianquan.jianshen.starter.permission.PermissionPolicyRegistry;
 import top.egon.cola.platform.tianquan.jianshen.starter.security.Rbac3UserDetails;
 import top.egon.cola.platform.tianquan.shoubing.contract.AuthenticationContext;
 import top.egon.cola.platform.tianquan.shoubing.contract.IdentityPrincipal;
 
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Collections;
@@ -41,6 +49,8 @@ import java.util.Set;
  */
 @Slf4j
 public class TianshuTianquanSessionBridgeFilter extends OncePerRequestFilter {
+
+    public static final String TOKEN_ID_PREFIX = "tq-session-";
 
     private static final Set<String> TIANSHU_PERMISSIONS = Set.of(
             DdcPermissionCodes.READ,
@@ -76,10 +86,14 @@ public class TianshuTianquanSessionBridgeFilter extends OncePerRequestFilter {
     );
 
     private final TianshuModelingActorResolver actorResolver;
+    private final RegistryMetadata registryMetadata;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    public TianshuTianquanSessionBridgeFilter(TianshuModelingActorResolver actorResolver) {
+    public TianshuTianquanSessionBridgeFilter(
+            TianshuModelingActorResolver actorResolver,
+            PermissionPolicyRegistry policyRegistry) {
         this.actorResolver = actorResolver;
+        this.registryMetadata = RegistryMetadata.extract(policyRegistry);
     }
 
     @Override
@@ -123,17 +137,32 @@ public class TianshuTianquanSessionBridgeFilter extends OncePerRequestFilter {
         String subject = actor.username() != null && !actor.username().isBlank()
                 ? actor.username().trim()
                 : (actor.userId() != null ? "user-" + actor.userId() : "tianquan-user");
+        String roleCode = actor.superAdmin() ? "SYSTEM_SUPER_ADMIN" : "TENANT_TIANSHU_USER";
+        String roleId = actor.superAdmin() ? "1" : "2";
         Instant now = Instant.now();
         Instant expiresAt = now.plusSeconds(3600);
 
         IdentityPrincipal identity = new IdentityPrincipal(
                 subject,
                 tenantId,
-                "tq-session-" + tenantId + "-" + subject,
+                TOKEN_ID_PREFIX + tenantId + "-" + subject,
                 Set.of("tianshu"),
                 now,
                 expiresAt,
                 AuthenticationContext.password()
+        );
+
+        CatalogScope catalogScope = registryMetadata.resolveScope(tenantId);
+        EffectivePermissionSnapshot permissionSnapshot = new EffectivePermissionSnapshot(
+                "tianquan-session",
+                subject,
+                catalogScope,
+                "1",
+                "1",
+                "1",
+                new EffectivePermissionSnapshot.ActiveRoleContext("tianshu", List.of(roleId), List.of(roleId)),
+                List.copyOf(TIANSHU_PERMISSIONS),
+                expiresAt
         );
         SystemAuthorizationSnapshot snapshot = new SystemAuthorizationSnapshot(
                 tenantId,
@@ -142,13 +171,18 @@ public class TianshuTianquanSessionBridgeFilter extends OncePerRequestFilter {
                 "tianshu",
                 1L,
                 1L,
-                List.of(actor.superAdmin() ? "SYSTEM_SUPER_ADMIN" : "TENANT_TIANSHU_USER"),
+                List.of(roleId),
+                List.of(new ActiveRoleDescriptor(roleId, roleCode, "tianshu")),
+                null,
                 TIANSHU_PERMISSIONS,
+                registryMetadata.resourceCodes(),
                 Map.of(),
                 Map.of(),
                 "tianquan-session-bridge",
                 now,
-                expiresAt
+                expiresAt,
+                permissionSnapshot,
+                registryMetadata.policyBinding()
         );
         Rbac3UserDetails userDetails = new Rbac3UserDetails(identity, snapshot);
         LinkedHashSet<GrantedAuthority> authorities = new LinkedHashSet<>(userDetails.getAuthorities());
@@ -175,6 +209,60 @@ public class TianshuTianquanSessionBridgeFilter extends OncePerRequestFilter {
         body.put("message", message);
         body.put("data", null);
         response.getWriter().write(objectMapper.writeValueAsString(body));
+    }
+
+    private record RegistryMetadata(
+            List<CatalogScope> expectedScopes,
+            RuntimePolicyBinding policyBinding,
+            Set<String> resourceCodes
+    ) {
+        CatalogScope resolveScope(String tenantId) {
+            if (!expectedScopes.isEmpty()) {
+                for (CatalogScope scope : expectedScopes) {
+                    if (tenantId.equals(scope.tenantId())) {
+                        return scope;
+                    }
+                }
+                return expectedScopes.getFirst();
+            }
+            return new CatalogScope("1", tenantId, "xingyuan", "tianshu", "default", "test");
+        }
+
+        @SuppressWarnings("unchecked")
+        static RegistryMetadata extract(PermissionPolicyRegistry registry) {
+            if (registry == null) {
+                return new RegistryMetadata(List.of(), null, Set.of());
+            }
+            try {
+                PermissionManifest manifest = (PermissionManifest) readField(registry, "manifest");
+                ManifestDigests digests = (ManifestDigests) readField(registry, "digests");
+                String artifactDigest = (String) readField(registry, "artifactDigest");
+                Map<String, ?> resources = (Map<String, ?>) readField(registry, "resources");
+                List<CatalogScope> scopes = (List<CatalogScope>) readField(registry, "expectedScopes");
+                RuntimePolicyBinding binding = manifest != null && digests != null && artifactDigest != null
+                        ? new RuntimePolicyBinding(
+                                manifest.producer().id(),
+                                "0.0.3",
+                                artifactDigest,
+                                digests.policyDigest(),
+                                digests.manifestDigest())
+                        : null;
+                Set<String> keys = resources == null ? Set.of() : Set.copyOf(resources.keySet());
+                List<CatalogScope> safeScopes = scopes == null ? List.of() : List.copyOf(scopes);
+                log.info("Initialized Tianquan session bridge metadata: scopes={}, resources={}, bindingPresent={}",
+                        safeScopes.size(), keys.size(), binding != null);
+                return new RegistryMetadata(safeScopes, binding, keys);
+            } catch (Exception ex) {
+                log.warn("Failed to extract PermissionPolicyRegistry metadata for Tianquan session bridge: {}", ex.getMessage());
+                return new RegistryMetadata(List.of(), null, Set.of());
+            }
+        }
+
+        private static Object readField(Object target, String name) throws Exception {
+            Field f = target.getClass().getDeclaredField(name);
+            f.setAccessible(true);
+            return f.get(target);
+        }
     }
 
     private static final class AuthorizationStrippedRequestWrapper extends HttpServletRequestWrapper {

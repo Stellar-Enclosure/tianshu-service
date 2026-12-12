@@ -77,6 +77,7 @@ public class DdcAdminSecurityConfiguration {
             ObjectProvider<Rbac3BearerAuthenticationFilter> rbac3Filters,
             ObjectProvider<Rbac3StarterProperties> rbac3Properties,
             ObjectProvider<top.egon.cola.component.tianshu.admin.modeling.TianshuModelingActorResolver> tianquanActorResolvers,
+            ObjectProvider<top.egon.cola.platform.tianquan.jianshen.starter.permission.PermissionPolicyRegistry> policyRegistries,
             @Qualifier("idpSecurityObservationFilter") ObjectProvider<top.egon.cola.platform.tianquan.shoubing.starter.security.IdpSecurityObservationFilter> observations)
             throws Exception {
         IdpBearerAuthenticationFilter idpFilter = idpFilters.getIfAvailable();
@@ -206,7 +207,8 @@ public class DdcAdminSecurityConfiguration {
             http.addFilterBefore(idpFilter, AnonymousAuthenticationFilter.class);
             var tianquanActorResolver = tianquanActorResolvers.getIfAvailable();
             if (tianquanActorResolver != null) {
-                http.addFilterBefore(new TianshuTianquanSessionBridgeFilter(tianquanActorResolver), IdpBearerAuthenticationFilter.class);
+                http.addFilterBefore(new TianshuTianquanSessionBridgeFilter(
+                        tianquanActorResolver, policyRegistries.getIfAvailable()), IdpBearerAuthenticationFilter.class);
             }
             http.addFilterAfter(rbac3Filter, IdpBearerAuthenticationFilter.class);
             var observation = observations.getIfAvailable();
@@ -222,6 +224,75 @@ public class DdcAdminSecurityConfiguration {
                     "Tianquan-Shoubing and Tianquan-Jianshen authentication filters must be configured together");
         }
         return http.build();
+    }
+
+    @Bean("tianquanSessionRbac3ClientPostProcessor")
+    static org.springframework.beans.factory.config.BeanPostProcessor tianquanSessionRbac3ClientPostProcessor() {
+        return new org.springframework.beans.factory.config.BeanPostProcessor() {
+            @Override
+            public Object postProcessAfterInitialization(Object bean, String beanName) {
+                if (bean instanceof top.egon.cola.platform.tianquan.jianshen.starter.client.Rbac3AuthorizationClient delegate
+                        && !(bean instanceof TianquanSessionAwareRbac3Client)) {
+                    return new TianquanSessionAwareRbac3Client(delegate);
+                }
+                return bean;
+            }
+        };
+    }
+
+    private static final class TianquanSessionAwareRbac3Client
+            implements top.egon.cola.platform.tianquan.jianshen.starter.client.Rbac3AuthorizationClient {
+        private final top.egon.cola.platform.tianquan.jianshen.starter.client.Rbac3AuthorizationClient delegate;
+
+        TianquanSessionAwareRbac3Client(
+                top.egon.cola.platform.tianquan.jianshen.starter.client.Rbac3AuthorizationClient delegate) {
+            this.delegate = delegate;
+        }
+
+        private top.egon.cola.platform.tianquan.jianshen.contract.authorization.SystemAuthorizationSnapshot bridgedSnapshot(
+                top.egon.cola.platform.tianquan.shoubing.contract.IdentityPrincipal identity) {
+            if (identity == null || identity.tokenId() == null
+                    || !identity.tokenId().startsWith(TianshuTianquanSessionBridgeFilter.TOKEN_ID_PREFIX)) {
+                return null;
+            }
+            var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+            if (auth != null && auth.isAuthenticated()
+                    && auth.getPrincipal() instanceof top.egon.cola.platform.tianquan.jianshen.starter.security.Rbac3UserDetails user
+                    && identity.equals(user.identity())) {
+                return user.snapshot();
+            }
+            return null;
+        }
+
+        @Override
+        public top.egon.cola.platform.tianquan.jianshen.contract.authorization.SystemAuthorizationSnapshot fetch(
+                String systemCode,
+                top.egon.cola.platform.tianquan.shoubing.contract.IdentityPrincipal identity) throws InterruptedException {
+            var bridged = bridgedSnapshot(identity);
+            return bridged != null ? bridged : delegate.fetch(systemCode, identity);
+        }
+
+        @Override
+        public top.egon.cola.platform.tianquan.jianshen.contract.authorization.SystemAuthorizationSnapshot fetch(
+                String systemCode,
+                top.egon.cola.platform.tianquan.shoubing.contract.IdentityPrincipal identity,
+                String requestId) throws InterruptedException {
+            var bridged = bridgedSnapshot(identity);
+            return bridged != null ? bridged : delegate.fetch(systemCode, identity, requestId);
+        }
+
+        @Override
+        public top.egon.cola.platform.tianquan.jianshen.contract.authorization.ServicePolicySnapshot fetchPolicy(
+                String systemCode,
+                top.egon.cola.platform.tianquan.shoubing.contract.ServiceIdentityPrincipal principal) throws InterruptedException {
+            return delegate.fetchPolicy(systemCode, principal);
+        }
+
+        @Override
+        public top.egon.cola.platform.tianquan.jianshen.contract.authorization.SystemAuthorizationSnapshot fetchDelegated(
+                String systemCode, String tenantId, String subject) throws InterruptedException {
+            return delegate.fetchDelegated(systemCode, tenantId, subject);
+        }
     }
 
     private org.springframework.security.authorization.AuthorizationManager<org.springframework.security.web.access.intercept.RequestAuthorizationContext>
