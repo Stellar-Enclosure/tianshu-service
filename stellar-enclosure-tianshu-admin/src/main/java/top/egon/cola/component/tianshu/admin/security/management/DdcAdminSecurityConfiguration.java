@@ -78,7 +78,8 @@ public class DdcAdminSecurityConfiguration {
             ObjectProvider<Rbac3StarterProperties> rbac3Properties,
             ObjectProvider<top.egon.cola.component.tianshu.admin.modeling.TianshuModelingActorResolver> tianquanActorResolvers,
             ObjectProvider<top.egon.cola.platform.tianquan.jianshen.starter.permission.PermissionPolicyRegistry> policyRegistries,
-            @Qualifier("idpSecurityObservationFilter") ObjectProvider<top.egon.cola.platform.tianquan.shoubing.starter.security.IdpSecurityObservationFilter> observations)
+            @Qualifier("idpSecurityObservationFilter") ObjectProvider<top.egon.cola.platform.tianquan.shoubing.starter.security.IdpSecurityObservationFilter> observations,
+            ObjectProvider<top.egon.cola.platform.tianquan.auth.starter.TianquanJwtVerifier> tianquanJwtVerifiers)
             throws Exception {
         IdpBearerAuthenticationFilter idpFilter = idpFilters.getIfAvailable();
         Rbac3BearerAuthenticationFilter rbac3Filter = rbac3Filters.getIfAvailable();
@@ -206,9 +207,10 @@ public class DdcAdminSecurityConfiguration {
         if (idpFilter != null && rbac3Filter != null) {
             http.addFilterBefore(idpFilter, AnonymousAuthenticationFilter.class);
             var tianquanActorResolver = tianquanActorResolvers.getIfAvailable();
-            if (tianquanActorResolver != null) {
+            var tianquanJwtVerifier = tianquanJwtVerifiers.getIfAvailable();
+            if (tianquanActorResolver != null || tianquanJwtVerifier != null) {
                 http.addFilterBefore(new TianshuTianquanSessionBridgeFilter(
-                        tianquanActorResolver, policyRegistries.getIfAvailable()), IdpBearerAuthenticationFilter.class);
+                        tianquanActorResolver, policyRegistries.getIfAvailable(), tianquanJwtVerifier), IdpBearerAuthenticationFilter.class);
             }
             http.addFilterAfter(rbac3Filter, IdpBearerAuthenticationFilter.class);
             var observation = observations.getIfAvailable();

@@ -4,9 +4,13 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
+import top.egon.cola.platform.tianquan.auth.starter.TianquanJwtVerificationException;
+import top.egon.cola.platform.tianquan.auth.starter.TianquanJwtVerifier;
+import top.egon.cola.platform.tianquan.auth.starter.TianquanVerifiedJwtVO;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -32,12 +36,15 @@ class TianquanHttpModelingActorResolver implements TianshuModelingActorResolver 
     private final String tianquanBaseUrl;
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
+    private final ObjectProvider<TianquanJwtVerifier> jwtVerifierProvider;
     private final ConcurrentHashMap<String, CachedActor> cache = new ConcurrentHashMap<>();
 
     TianquanHttpModelingActorResolver(
             @Value("${tianshu.modeling.tianquan-base-url:${TIANQUAN_SERVICE_BASE_URL:http://tianquan-service.ziwei-test.svc.cluster.local:18120}}")
-            String tianquanBaseUrl) {
+            String tianquanBaseUrl,
+            ObjectProvider<TianquanJwtVerifier> jwtVerifierProvider) {
         this.tianquanBaseUrl = tianquanBaseUrl == null ? "" : tianquanBaseUrl.replaceAll("/+$", "");
+        this.jwtVerifierProvider = jwtVerifierProvider;
         this.objectMapper = new ObjectMapper();
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(2))
@@ -53,6 +60,25 @@ class TianquanHttpModelingActorResolver implements TianshuModelingActorResolver 
         String token = authHeader.substring(7).trim();
         if (token.isEmpty()) {
             throw TianshuModelingException.unauthorized("无效的访问令牌");
+        }
+
+        TianquanJwtVerifier verifier = jwtVerifierProvider != null ? jwtVerifierProvider.getIfAvailable() : null;
+        if (verifier != null && verifier.isTianquanJwt(token)) {
+            try {
+                TianquanVerifiedJwtVO verified = verifier.verifyAccessToken(token);
+                if (verified.kind() == TianquanVerifiedJwtVO.TokenKind.USER_ACCESS) {
+                    return new TianshuModelingActor(
+                            verified.tenantId(),
+                            verified.tenantCode() == null ? "" : verified.tenantCode(),
+                            verified.superAdmin(),
+                            verified.userId(),
+                            verified.username() == null ? "" : verified.username(),
+                            java.util.Set.of("tianshu")
+                    );
+                }
+            } catch (TianquanJwtVerificationException ex) {
+                throw TianshuModelingException.unauthorized(ex.getMessage());
+            }
         }
 
         String key = sha256(token);
