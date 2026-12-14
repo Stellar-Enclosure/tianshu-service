@@ -66,7 +66,26 @@ public class DdcServiceObservationRepositoryImpl
     @NonNull @Qualifier("ddcPublishClock") private final Clock clock;
     @NonNull @Qualifier("defaultValidator") private final Validator validator;
     @NonNull @Qualifier("dataSource") private final DataSource dataSource;
+    private volatile DataSource sequenceDataSource;
     private volatile ObjectMapper observationJson;
+
+    @Autowired(required = false)
+    void configureSequencePrimary(
+            @Qualifier("outboxManagedDdlInitializer") org.springframework.beans.factory.ObjectProvider<top.egon.cola.component.outbox.migration.OutboxManagedDdlInitializer> outboxInitializer,
+            @Qualifier("egonColaShardingRouteFingerprint") org.springframework.beans.factory.ObjectProvider<String> routeFingerprint) {
+        var initializer = outboxInitializer == null ? null : outboxInitializer.getIfAvailable();
+        var fingerprint = routeFingerprint == null ? null : routeFingerprint.getIfAvailable();
+        if (initializer != null && fingerprint != null && !fingerprint.isBlank()) {
+            try {
+                DataSource single = initializer.physicalMetadataDataSources(fingerprint).get("tianshu_single");
+                if (single != null) {
+                    this.sequenceDataSource = single;
+                }
+            } catch (RuntimeException ignored) {
+                // Keep logical dataSource fallback in single-primary or mock environments.
+            }
+        }
+    }
 
     @Override public DdcServiceObservationMapper getBaseMapper() { return mapper; }
     @Override protected EgonColaMybatisPlusProperties getProperties() { return properties; }
@@ -84,6 +103,21 @@ public class DdcServiceObservationRepositoryImpl
     public long nextWriterEpoch(DdcTenantContextDTO trusted) {
         requireContext(trusted);
         return within(trusted, () -> {
+            DataSource dedicated = this.sequenceDataSource;
+            if (dedicated != null) {
+                try (var connection = dedicated.getConnection();
+                     var statement = connection.createStatement()) {
+                    statement.setQueryTimeout(Math.min(transactions.getTimeout(), 8));
+                    try (var rows = statement.executeQuery("SELECT nextval('public.ddc_service_observation_epoch')")) {
+                        if (!rows.next()) throw unavailable();
+                        long value = rows.getLong(1);
+                        if (rows.wasNull() || value <= 0 || rows.next()) throw unavailable();
+                        return value;
+                    }
+                } catch (java.sql.SQLException failure) {
+                    throw unavailable();
+                }
+            }
             Long epoch = transactions.execute(status -> {
                 var connection = DataSourceUtils.getConnection(dataSource);
                 try (var statement = connection.createStatement()) {

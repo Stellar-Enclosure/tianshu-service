@@ -252,7 +252,7 @@ public class DdcDatabaseReadyValidator implements SmartInitializingSingleton {
         var bizProfile = routingProfiles.get("ddc_biz");
         var shard0Targets = bizProfile == null ? null
                 : bizProfile.actualNodes().get(new EgonColaRoutingProfileBO.PartitionKeyBO(0, 0));
-        if (shard0Targets == null || shard0Targets.size() != 1) {
+        if (shard0Targets == null || shard0Targets.isEmpty()) {
             throw new IllegalStateException("TIANSHU_SHARD_0_ROUTE_MISSING");
         }
         String shard0Group = shard0Targets.getFirst().group();
