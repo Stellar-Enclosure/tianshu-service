@@ -185,7 +185,8 @@ final class DdcPermissionMetadataReadyValidator {
                 + "JOIN pg_catalog.pg_namespace n ON n.oid=t.relnamespace "
                 + "LEFT JOIN pg_catalog.pg_class rt ON rt.oid=c.confrelid "
                 + "LEFT JOIN pg_catalog.pg_namespace rn ON rn.oid=rt.relnamespace "
-                + "WHERE n.nspname='public' AND c.conname IN (" + quoted(CONSTRAINTS.keySet()) + ")";
+                + "WHERE n.nspname='public' AND t.relname IN (" + quoted(TABLE_COLUMNS.keySet())
+                + ") AND c.conname IN (" + quoted(CONSTRAINTS.keySet()) + ")";
         Set<String> seen = new LinkedHashSet<>();
         try (PreparedStatement statement = connection.prepareStatement(sql); ResultSet rows = statement.executeQuery()) {
             while (rows.next()) {
@@ -210,7 +211,8 @@ final class DdcPermissionMetadataReadyValidator {
                 + "FROM generate_series(1,x.indnkeyatts) k) "
                 + "FROM pg_catalog.pg_index x JOIN pg_catalog.pg_class i ON i.oid=x.indexrelid "
                 + "JOIN pg_catalog.pg_class t ON t.oid=x.indrelid JOIN pg_catalog.pg_namespace n ON n.oid=t.relnamespace "
-                + "JOIN pg_catalog.pg_am a ON a.oid=i.relam WHERE n.nspname='public' AND i.relname IN (" + quoted(INDEXES.keySet()) + ")";
+                + "JOIN pg_catalog.pg_am a ON a.oid=i.relam WHERE n.nspname='public' AND t.relname IN ("
+                + quoted(TABLE_COLUMNS.keySet()) + ") AND i.relname IN (" + quoted(INDEXES.keySet()) + ")";
         Set<String> seen = new LinkedHashSet<>();
         try (PreparedStatement statement = connection.prepareStatement(sql); ResultSet rows = statement.executeQuery()) {
             while (rows.next()) {
@@ -252,7 +254,8 @@ final class DdcPermissionMetadataReadyValidator {
                 + "FROM pg_catalog.pg_trigger g JOIN pg_catalog.pg_class t ON t.oid=g.tgrelid "
                 + "JOIN pg_catalog.pg_namespace n ON n.oid=t.relnamespace JOIN pg_catalog.pg_proc p ON p.oid=g.tgfoid "
                 + "JOIN pg_catalog.pg_namespace pn ON pn.oid=p.pronamespace "
-                + "WHERE n.nspname='public' AND g.tgname IN (" + quoted(TRIGGERS.keySet()) + ")";
+                + "WHERE n.nspname='public' AND t.relname IN (" + quoted(TABLE_COLUMNS.keySet())
+                + ") AND g.tgname IN (" + quoted(TRIGGERS.keySet()) + ")";
         Set<String> seen = new LinkedHashSet<>();
         try (PreparedStatement statement = connection.prepareStatement(sql); ResultSet rows = statement.executeQuery()) {
             while (rows.next()) {
