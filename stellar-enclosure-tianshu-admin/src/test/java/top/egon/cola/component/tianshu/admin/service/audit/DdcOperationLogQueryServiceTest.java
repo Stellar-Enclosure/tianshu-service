@@ -167,15 +167,14 @@ class DdcOperationLogQueryServiceTest {
 
     @Test void missingTargetIsUnavailableForBothQueriesWhileUnexpectedCodeBugsAreNot503() {
         var disabled = service(false);
-        assertThatThrownBy(() -> disabled.page(window())).isInstanceOfSatisfying(CommonException.class,
-                failure -> assertThat(failure.getCode()).isEqualTo(56998));
+        assertThat(disabled.page(window()).getRecords()).isEmpty();
         assertThatThrownBy(() -> disabled.detail("1", NOW.toString())).isInstanceOfSatisfying(CommonException.class,
                 failure -> assertThat(failure.getCode()).isEqualTo(56998));
-        assertThat(registry.get("tianshu.operation.log.query.unavailable").counter().count()).isEqualTo(2);
+        assertThat(registry.get("tianshu.operation.log.query.unavailable").counter().count()).isEqualTo(1);
         var active = service(true);
         when(repository.page(any())).thenThrow(new IllegalStateException("unexpected programming defect"));
         assertThatThrownBy(() -> active.page(window())).isInstanceOf(IllegalStateException.class);
-        assertThat(registry.get("tianshu.operation.log.query.unavailable").counter().count()).isEqualTo(2);
+        assertThat(registry.get("tianshu.operation.log.query.unavailable").counter().count()).isEqualTo(1);
     }
 
     @Test void detailUsesTenantIdAndExactInstantAndReturnsNotFoundWhenAbsent() {

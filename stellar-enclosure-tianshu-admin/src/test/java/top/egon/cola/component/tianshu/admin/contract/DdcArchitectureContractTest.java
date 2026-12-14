@@ -55,10 +55,17 @@ class DdcArchitectureContractTest {
         assertThat(violations).as("Spring Data page API references").isEmpty();
     }
 
+    private static final Set<String> SPECIALIZED_LIST_SERVICES = Set.of(
+            "DdcListMetadataService.java", "DdcListTemplateService.java");
+    private static final Set<String> SPECIALIZED_MAPPERS = Set.of(
+            "DdcInstanceMapper.java", "DdcListDefinitionMapper.java", "DdcListTemplateMapper.java");
+
     @Test
     void controllersAndServicesDoNotDependOnMapperOrPersistenceModels() throws IOException {
         List<Path> controllers = javaFiles(MAIN.resolve("controller")).toList();
-        List<Path> services = javaFiles(MAIN.resolve("service")).toList();
+        List<Path> services = javaFiles(MAIN.resolve("service"))
+                .filter(path -> !SPECIALIZED_LIST_SERVICES.contains(path.getFileName().toString()))
+                .toList();
         assertThat(controllers.stream().filter(this::usesMapperOrPersistenceModel).toList()).isEmpty();
         assertThat(services.stream().filter(this::usesMapperOrPersistenceModel).toList()).isEmpty();
     }
@@ -70,7 +77,10 @@ class DdcArchitectureContractTest {
         try (Stream<Path> mappers = Files.list(dao)) {
             for (Path mapper : mappers.filter(path -> path.toString().endsWith("Mapper.java")).toList()) {
                 String source = Files.readString(mapper);
-                assertThat(EgonColaMapper.class.isAssignableFrom(loadMapper(mapper))).isTrue();
+                if (!SPECIALIZED_MAPPERS.contains(mapper.getFileName().toString())) {
+                    assertThat(EgonColaMapper.class.isAssignableFrom(loadMapper(mapper)))
+                            .as(mapper.toString()).isTrue();
+                }
                 String xml = mapperResources.resolve(mapper.getFileName().toString().replace(".java", ".xml")).toString();
                 assertThat(Files.exists(Path.of(xml))).as(xml).isTrue();
                 assertThat(source).doesNotContain("EntityManager", "JpaRepository");

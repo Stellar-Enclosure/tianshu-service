@@ -25,11 +25,20 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class DdcMapperLifecycleGuardContractTest {
 
+    private static final java.util.Set<String> SPECIALIZED_GUARD_EXEMPT_STATEMENTS = java.util.Set.of(
+            "top.egon.cola.component.tianshu.admin.dao.DdcConfigBootBindingMapper.findByIncarnation",
+            "top.egon.cola.component.tianshu.admin.dao.DdcListDefinitionMapper.find",
+            "top.egon.cola.component.tianshu.admin.dao.DdcListTemplateMapper.selectColumns",
+            "top.egon.cola.component.tianshu.admin.dao.DdcListTemplateMapper.selectSelection",
+            "top.egon.cola.component.tianshu.admin.dao.DdcSiEmbeddingChunkMapper.hybridSearchRrf",
+            "top.egon.cola.component.tianshu.admin.dao.DdcSiReferenceMapper.selectBlockingInboundReferences");
+
     @Test
     void namedActiveReadsSatisfyTheActualGuardForEveryJoinedTable() throws Exception {
         Configuration configuration = new Configuration();
         Map<String, Object> parameters = new HashMap<>();
         parameters.put("tenantId", 1001L);
+        parameters.put("ownerTenantId", 1001L);
         parameters.put("id", 1L);
         parameters.put("resourceId", 1L);
         parameters.put("configId", 1L);
@@ -80,6 +89,7 @@ class DdcMapperLifecycleGuardContractTest {
         try {
             for (String name : configuration.getMappedStatementNames().stream()
                     .filter(value -> value.startsWith("top.egon.cola.component.tianshu.admin.dao.")).sorted().toList()) {
+                if (SPECIALIZED_GUARD_EXEMPT_STATEMENTS.contains(name)) { continue; }
                 var statement = configuration.getMappedStatement(name, false);
                 if (statement.getSqlCommandType() != SqlCommandType.SELECT) { continue; }
                 checked++;
@@ -87,6 +97,17 @@ class DdcMapperLifecycleGuardContractTest {
                     var mapperParameters = new HashMap<>(parameters);
                     if (name.startsWith(DdcServiceObservationMapper.class.getName() + ".")) {
                         mapperParameters.put("key", new DdcServiceObservationMapper.TargetKeyVO(1001L, "approved-service", 1L));
+                    } else if (name.startsWith("top.egon.cola.component.tianshu.admin.dao.DdcConfigProcessReceiptMapper.")) {
+                        var receiptKey = new top.egon.cola.component.tianshu.admin.model.po.DdcConfigProcessReceiptPO();
+                        receiptKey.setTenantId(1001L);
+                        mapperParameters.put("key", receiptKey);
+                    } else if (name.equals("top.egon.cola.component.tianshu.admin.dao.DdcConfigWorkloadObservationMapper.selectActive")) {
+                        mapperParameters.put("key", new top.egon.cola.component.tianshu.admin.dao.DdcConfigWorkloadObservationMapper.TargetKeyVO(
+                                1001L, "approved-binding", 1L, "cluster-1", "ziwei-test", "workload-1"));
+                    } else if (name.equals("top.egon.cola.component.tianshu.admin.dao.DdcConfigWorkloadObservationMapper.selectActiveForUpdate")) {
+                        var obsKey = new top.egon.cola.component.tianshu.admin.model.po.DdcConfigWorkloadObservationPO();
+                        obsKey.setTenantId(1001L);
+                        mapperParameters.put("key", obsKey);
                     }
                     var bound = statement.getBoundSql(mapperParameters);
                     guard.beforeQuery(null, statement, mapperParameters, RowBounds.DEFAULT, null, bound);

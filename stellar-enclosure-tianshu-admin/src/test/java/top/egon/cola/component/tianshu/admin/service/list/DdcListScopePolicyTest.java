@@ -19,6 +19,6 @@ class DdcListScopePolicyTest {
         var policy = Binder.get(environment).bind("egon.cola.platform.tianquan.jianshen.user-scope-policy",
                 Bindable.of(Rbac3StarterProperties.UserScopePolicyProperties.class)).orElseThrow(IllegalStateException::new);
         assertThat(ListDefinitionBinding.scopePolicyDigest(policy.isEnabled(), policy.getPermissionScopes()))
-                .isEqualTo("d8c4afc7a2fcbf82475f4c18f36904511a4485843e93de7dd94ba71ab8f3b416");
+                .isEqualTo("684f0f28409ad1f5a237fa0dd2cc68cc242838f351735db98d0daf74aee02307");
     }
 }

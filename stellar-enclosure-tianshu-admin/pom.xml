@@ -18,7 +18,7 @@
     <description>Admin service for Stellar Enclosure dynamic config center.</description>
 
     <properties>
-        <stellar-enclosure.yuheng.version>0.0.1</stellar-enclosure.yuheng.version>
+        <stellar-enclosure.yuheng.version>0.0.3</stellar-enclosure.yuheng.version>
         <spring-ai.version>2.0.2</spring-ai.version>
         <permission.tianshuStarterArtifact>${project.basedir}/../stellar-enclosure-tianshu-starter/target/stellar-enclosure-tianshu-starter-0.0.2.jar</permission.tianshuStarterArtifact>
         <transactional-outbox.version>0.0.3</transactional-outbox.version>
@@ -77,7 +77,7 @@
         <dependency>
             <groupId>top.egon</groupId>
             <artifactId>stellar-enclosure-yuheng-starter-openapi-webmvc</artifactId>
-            <version>0.0.2</version>
+            <version>${stellar-enclosure.yuheng.version}</version>
         </dependency>
         <dependency>
             <groupId>org.projectlombok</groupId>

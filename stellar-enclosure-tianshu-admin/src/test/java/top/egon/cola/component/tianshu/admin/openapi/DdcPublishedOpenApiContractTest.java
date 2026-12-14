@@ -40,28 +40,32 @@ class DdcPublishedOpenApiContractTest {
         var scanner = new ClassPathScanningCandidateComponentProvider(false);
         scanner.addIncludeFilter(new AnnotationTypeFilter(RestController.class));
         int operations = 0;
-        for (var bean : scanner.findCandidateComponents("top.egon.cola.component.tianshu.admin.controller")) {
-            String name = bean.getBeanClassName();
-            Class<?> controller = Class.forName(name);
-            Object instance = mock(controller);
-            assertThat(controller.getAnnotation(EgonApiCatalog.class).interfaceGroupCode())
-                    .as("published Group of %s", name).isEqualTo("tianshu");
-            for (var method : controller.getDeclaredMethods()) {
-                if (AnnotatedElementUtils.findMergedAnnotation(method, RequestMapping.class) == null) {
-                    continue;
+        for (String basePackage : List.of(
+                "top.egon.cola.component.tianshu.admin.controller",
+                "top.egon.cola.component.tianshu.admin.modeling")) {
+            for (var bean : scanner.findCandidateComponents(basePackage)) {
+                String name = bean.getBeanClassName();
+                Class<?> controller = Class.forName(name);
+                Object instance = mock(controller);
+                assertThat(controller.getAnnotation(EgonApiCatalog.class).interfaceGroupCode())
+                        .as("published Group of %s", name).isEqualTo("tianshu");
+                for (var method : controller.getDeclaredMethods()) {
+                    if (AnnotatedElementUtils.findMergedAnnotation(method, RequestMapping.class) == null) {
+                        continue;
+                    }
+                    Operation annotation = AnnotatedElementUtils.findMergedAnnotation(method, Operation.class);
+                    assertThat(annotation).as("OpenAPI operation for %s", method).isNotNull();
+                    if (annotation.hidden()) {
+                        continue;
+                    }
+                    var operation = new io.swagger.v3.oas.models.Operation().operationId(annotation.operationId());
+                    customizer.customize(operation, new HandlerMethod(instance, method));
+                    assertThat(operation.getExtensions()).containsKey("x-egon");
+                    var extension = (java.util.Map<?, ?>) operation.getExtensions().get("x-egon");
+                    var catalog = (java.util.Map<?, ?>) extension.get("catalog");
+                    assertThat(catalog.get("interfaceGroupCode")).isEqualTo("tianshu");
+                    operations++;
                 }
-                Operation annotation = AnnotatedElementUtils.findMergedAnnotation(method, Operation.class);
-                assertThat(annotation).as("OpenAPI operation for %s", method).isNotNull();
-                if (annotation.hidden()) {
-                    continue;
-                }
-                var operation = new io.swagger.v3.oas.models.Operation().operationId(annotation.operationId());
-                customizer.customize(operation, new HandlerMethod(instance, method));
-                assertThat(operation.getExtensions()).containsKey("x-egon");
-                var extension = (java.util.Map<?, ?>) operation.getExtensions().get("x-egon");
-                var catalog = (java.util.Map<?, ?>) extension.get("catalog");
-                assertThat(catalog.get("interfaceGroupCode")).isEqualTo("tianshu");
-                operations++;
             }
         }
         assertThat(operations).isGreaterThan(20);

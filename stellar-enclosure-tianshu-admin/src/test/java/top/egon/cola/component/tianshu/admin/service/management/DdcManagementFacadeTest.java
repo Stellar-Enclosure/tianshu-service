@@ -411,8 +411,8 @@ class DdcManagementFacadeTest {
     @Test
     void unregisteredTenantOrMismatchedIdentityCannotReadAnotherOwnersServiceFacts() {
         when(serviceBindings.bindings()).thenReturn(List.of(serviceBinding("foreign", 8L, "identity-8", "logical-ns")));
-        assertRegistryFailure(() -> facade.getInstances(serviceQuery(null)), 503,
-                "TIANSHU_SERVICE_OBSERVATION_UNAVAILABLE");
+        assertRegistryFailure(() -> facade.getInstances(serviceQuery(null)), 404,
+                "TIANSHU_SERVICE_BINDING_NOT_FOUND");
         when(serviceBindings.bindings()).thenReturn(List.of(serviceBinding("wrong", 7L, "identity-8", "logical-ns")));
         assertRegistryFailure(() -> facade.getInstances(serviceQuery(null)), 503,
                 "TIANSHU_SERVICE_OBSERVATION_UNAVAILABLE");

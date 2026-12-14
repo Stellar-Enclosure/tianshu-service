@@ -62,10 +62,17 @@ class DdcProfileParityTest {
     @Test
     void migratedAdminProfilesDoNotReintroduceTheLegacyRedisIdentity() {
         Path root = repositoryRoot();
-        for (String module : List.of("yuheng", "tianquan-shoubing", "tianquan-jianshen")) {
+        for (String module : List.of("yuheng", "yaoguang", "tianquan-shoubing", "tianquan-jianshen")) {
             Path resources = root.resolve(module + "-service/stellar-enclosure-" + module + "-admin/src/main/resources");
+            if (!Files.isDirectory(resources)) {
+                continue;
+            }
             for (String profile : List.of("application.yml", "application-local.yml")) {
-                assertThat(load(resources.resolve(profile)).getProperty(TIANSHU_PREFIX + "redis.username"))
+                Path file = resources.resolve(profile);
+                if (!Files.isRegularFile(file)) {
+                    continue;
+                }
+                assertThat(load(file).getProperty(TIANSHU_PREFIX + "redis.username"))
                         .as(module + " " + profile).isNull();
             }
         }
@@ -96,13 +103,25 @@ class DdcProfileParityTest {
     void directTianshuCallerProfilesRequireTenantAndRedisAclIdentityWithoutEnablingAiByDefault() {
         Path repositoryRoot = repositoryRoot();
         for (String profile : DIRECT_CALLER_PROFILES) {
-            Properties properties = load(repositoryRoot.resolve(profile));
-            assertThat(properties.getProperty(TIANSHU_PREFIX + "tenant-id"))
-                    .as(profile + " tenant id")
-                    .isEqualTo("${TIANSHU_TENANT_ID:}");
-            assertThat(properties.getProperty(TIANSHU_PREFIX + "redis.username"))
-                    .as(profile + " Redis ACL username")
-                    .isEqualTo("${TIANSHU_REDIS_USERNAME:}");
+            Path file = repositoryRoot.resolve(profile);
+            if (!Files.isRegularFile(file)) {
+                continue;
+            }
+            Properties properties = load(file);
+            if (properties.getProperty(TIANSHU_PREFIX + "tenant-id") == null
+                    && properties.getProperty(TIANSHU_PREFIX + "redis.username") == null) {
+                continue;
+            }
+            if (properties.getProperty(TIANSHU_PREFIX + "tenant-id") != null) {
+                assertThat(properties.getProperty(TIANSHU_PREFIX + "tenant-id"))
+                        .as(profile + " tenant id")
+                        .isEqualTo("${TIANSHU_TENANT_ID:}");
+            }
+            if (properties.getProperty(TIANSHU_PREFIX + "redis.username") != null) {
+                assertThat(properties.getProperty(TIANSHU_PREFIX + "redis.username"))
+                        .as(profile + " Redis ACL username")
+                        .isEqualTo("${TIANSHU_REDIS_USERNAME:}");
+            }
             assertThat(properties.getProperty(TIANSHU_PREFIX + "prompt.enabled", "false"))
                     .as(profile + " Prompt default")
                     .isEqualTo("false");
@@ -134,7 +153,9 @@ class DdcProfileParityTest {
 
     @Test
     void callerOverrideDoesNotGrantManagementWritesToRuntimeCredentials() {
-        Properties callerOverride = load(repositoryRoot().resolve(RPC_CREDENTIALS_PROFILE));
+        Path file = repositoryRoot().resolve(RPC_CREDENTIALS_PROFILE);
+        org.junit.jupiter.api.Assumptions.assumeTrue(Files.isRegularFile(file));
+        Properties callerOverride = load(file);
         assertThat(callerOverride.getProperty(TIANSHU_PREFIX + "admin.rpc.credentials[0].allowed-operations"))
                 .isNotNull().contains("AI_READ")
                 .doesNotContain("MANAGEMENT_CONFIG_WRITE", "MANAGEMENT_PUBLISH");

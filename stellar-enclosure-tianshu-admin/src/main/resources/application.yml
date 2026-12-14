@@ -366,16 +366,25 @@ egon:
           max-header-bytes: 16KB
       yuheng:
         openapi:
-          enabled: ${TIANSHU_HTTP_OPENAPI_ENABLED:false}
+          enabled: ${YUHENG_OPENAPI_REPORTING_ENABLED:${TIANSHU_HTTP_OPENAPI_ENABLED:false}}
           published-groups:
             - tianshu
           biz-code: ${TIANSHU_RESOURCE_BIZ_CODE:xingyuan}
           application-code: ${TIANSHU_RESOURCE_APP_CODE:tianshu}
+          application-name: ${TIANSHU_APPLICATION_NAME:Tianshu Admin}
+          env: ${DEPLOYMENT_ENV:local}
+          namespace: ${DEPLOYMENT_NAMESPACE:default}
           resource-uri: ${TIANSHU_RESOURCE_URI:}
-          artifact-version: ${TIANSHU_ARTIFACT_VERSION:local}
+          artifact-version: ${TIANSHU_ARTIFACT_VERSION:0.0.3}
           build-id: ${TIANSHU_BUILD_ID:local}
+          reporting:
+            admin-base-url: ${YUHENG_ADMIN_BASE_URL:}
+            access-key: ${YUHENG_REPORT_ACCESS_KEY:}
+            secret-key: ${YUHENG_REPORT_SECRET_KEY:}
+            ca-cert-file: ${YUHENG_REPORT_CA_CERT_FILE:}
+            fail-fast: ${YUHENG_OPENAPI_REPORT_FAIL_FAST:false}
         reporting:
-          enabled: ${TIANSHU_YUHENG_REPORTING_ENABLED:true}
+          enabled: ${TIANSHU_YUHENG_REPORTING_ENABLED:false}
           admin-base-url: ${YUHENG_ADMIN_BASE_URL:}
           biz-code: ${TIANSHU_RESOURCE_BIZ_CODE:xingyuan}
           application-code: ${TIANSHU_RESOURCE_APP_CODE:tianshu}
