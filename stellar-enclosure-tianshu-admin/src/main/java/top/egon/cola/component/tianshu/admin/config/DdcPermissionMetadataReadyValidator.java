@@ -176,6 +176,8 @@ final class DdcPermissionMetadataReadyValidator {
     }
 
     private static void validateConstraints(Connection connection) throws SQLException {
+        Set<String> constraintTables = CONSTRAINTS.values().stream().map(ConstraintSpecBO::table)
+                .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
         String sql = "/* tianshu-permission-metadata constraints */ SELECT t.relname,c.conname,c.contype,c.convalidated, "
                 + "(SELECT string_agg(a.attname,',' ORDER BY k.ordinality) FROM unnest(c.conkey) WITH ORDINALITY k(attnum,ordinality) "
                 + "JOIN pg_catalog.pg_attribute a ON a.attrelid=c.conrelid AND a.attnum=k.attnum), "
@@ -185,7 +187,7 @@ final class DdcPermissionMetadataReadyValidator {
                 + "JOIN pg_catalog.pg_namespace n ON n.oid=t.relnamespace "
                 + "LEFT JOIN pg_catalog.pg_class rt ON rt.oid=c.confrelid "
                 + "LEFT JOIN pg_catalog.pg_namespace rn ON rn.oid=rt.relnamespace "
-                + "WHERE n.nspname='public' AND t.relname IN (" + quoted(TABLE_COLUMNS.keySet())
+                + "WHERE n.nspname='public' AND t.relname IN (" + quoted(constraintTables)
                 + ") AND c.conname IN (" + quoted(CONSTRAINTS.keySet()) + ")";
         Set<String> seen = new LinkedHashSet<>();
         try (PreparedStatement statement = connection.prepareStatement(sql); ResultSet rows = statement.executeQuery()) {
@@ -206,13 +208,15 @@ final class DdcPermissionMetadataReadyValidator {
     }
 
     private static void validateIndexes(Connection connection) throws SQLException {
+        Set<String> indexTables = INDEXES.values().stream().map(IndexSpecBO::table)
+                .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
         String sql = "/* tianshu-permission-metadata indexes */ SELECT i.relname,t.relname,a.amname,x.indisunique,x.indisvalid,x.indisready,x.indpred IS NULL, "
                 + "(SELECT string_agg(pg_catalog.pg_get_indexdef(x.indexrelid,k,false),',' ORDER BY k) "
                 + "FROM generate_series(1,x.indnkeyatts) k) "
                 + "FROM pg_catalog.pg_index x JOIN pg_catalog.pg_class i ON i.oid=x.indexrelid "
                 + "JOIN pg_catalog.pg_class t ON t.oid=x.indrelid JOIN pg_catalog.pg_namespace n ON n.oid=t.relnamespace "
                 + "JOIN pg_catalog.pg_am a ON a.oid=i.relam WHERE n.nspname='public' AND t.relname IN ("
-                + quoted(TABLE_COLUMNS.keySet()) + ") AND i.relname IN (" + quoted(INDEXES.keySet()) + ")";
+                + quoted(indexTables) + ") AND i.relname IN (" + quoted(INDEXES.keySet()) + ")";
         Set<String> seen = new LinkedHashSet<>();
         try (PreparedStatement statement = connection.prepareStatement(sql); ResultSet rows = statement.executeQuery()) {
             while (rows.next()) {
@@ -250,11 +254,13 @@ final class DdcPermissionMetadataReadyValidator {
     }
 
     private static void validateTriggers(Connection connection) throws SQLException {
+        Set<String> triggerTables = TRIGGERS.values().stream().map(TriggerSpecBO::table)
+                .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
         String sql = "/* tianshu-permission-metadata triggers */ SELECT g.tgname,t.relname,p.proname,g.tgtype,g.tgenabled,g.tgisinternal,pn.nspname "
                 + "FROM pg_catalog.pg_trigger g JOIN pg_catalog.pg_class t ON t.oid=g.tgrelid "
                 + "JOIN pg_catalog.pg_namespace n ON n.oid=t.relnamespace JOIN pg_catalog.pg_proc p ON p.oid=g.tgfoid "
                 + "JOIN pg_catalog.pg_namespace pn ON pn.oid=p.pronamespace "
-                + "WHERE n.nspname='public' AND t.relname IN (" + quoted(TABLE_COLUMNS.keySet())
+                + "WHERE n.nspname='public' AND t.relname IN (" + quoted(triggerTables)
                 + ") AND g.tgname IN (" + quoted(TRIGGERS.keySet()) + ")";
         Set<String> seen = new LinkedHashSet<>();
         try (PreparedStatement statement = connection.prepareStatement(sql); ResultSet rows = statement.executeQuery()) {
