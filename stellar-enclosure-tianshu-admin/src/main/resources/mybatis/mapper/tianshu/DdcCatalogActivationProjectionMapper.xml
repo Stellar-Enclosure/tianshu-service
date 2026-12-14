@@ -4,6 +4,8 @@
     <resultMap id="Row" type="top.egon.cola.component.tianshu.admin.model.po.DdcCatalogActivationProjectionPO">
         <result property="id" column="id"/>
         <result property="tenantId" column="tenant_id"/>
+        <result property="orgId" column="org_id"/>
+        <result property="deptId" column="dept_id"/>
         <result property="createUserId" column="create_user_id"/>
         <result property="createTime" column="create_time"/>
         <result property="updateUserId" column="update_user_id"/>

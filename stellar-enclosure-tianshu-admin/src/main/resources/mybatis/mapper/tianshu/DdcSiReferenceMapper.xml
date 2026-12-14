@@ -6,6 +6,8 @@
                type="top.egon.cola.component.tianshu.admin.model.po.DdcSiReferencePO">
         <id property="id" column="id"/>
         <result property="tenantId" column="tenant_id"/>
+        <result property="orgId" column="org_id"/>
+        <result property="deptId" column="dept_id"/>
         <result property="createUserId" column="create_user_id"/>
         <result property="createTime" column="create_time"/>
         <result property="updateUserId" column="update_user_id"/>
@@ -24,7 +26,7 @@
     </resultMap>
 
     <sql id="ReferenceColumns">
-        ref.id, ref.tenant_id, ref.create_user_id, ref.create_time, ref.update_user_id, ref.update_time,
+        ref.id, ref.tenant_id, ref.org_id, ref.dept_id, ref.create_user_id, ref.create_time, ref.update_user_id, ref.update_time,
         ref.deleted_at, ref.version, ref.source_resource_id, ref.source_version_no, ref.source_type,
         ref.source_key, ref.target_kind, ref.target_key, ref.target_version_no, ref.env_code, ref.namespace_id
     </sql>

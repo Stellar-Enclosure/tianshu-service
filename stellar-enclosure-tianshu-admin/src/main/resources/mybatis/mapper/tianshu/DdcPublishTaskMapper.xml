@@ -5,6 +5,8 @@
     <resultMap id="DdcPublishTaskPOResultMap" type="top.egon.cola.component.tianshu.admin.model.po.DdcPublishTaskPO">
         <id property="id" column="id"/>
         <result property="tenantId" column="tenant_id"/>
+        <result property="orgId" column="org_id"/>
+        <result property="deptId" column="dept_id"/>
         <result property="createUserId" column="create_user_id"/>
         <result property="createTime" column="create_time"/>
         <result property="updateUserId" column="update_user_id"/>
@@ -43,7 +45,7 @@
     </resultMap>
 
     <sql id="Columns">
-        t.id, t.tenant_id, t.create_user_id, t.create_time, t.update_user_id, t.update_time, t.deleted_at, t.version,
+        t.id, t.tenant_id, t.org_id, t.dept_id, t.create_user_id, t.create_time, t.update_user_id, t.update_time, t.deleted_at, t.version,
         t.public_id, t.change_id, t.config_id AS config_item_id, ci.public_id AS config_id,
         t.biz_code, t.app_code, t.env, t.namespace, t.config_key, t.target_version, t.publish_mode, t.status,
         t.target_count, t.ack_count, t.failed_count, t.ignored_count, t.timeout_count, t.timeout_ms, t.operator,

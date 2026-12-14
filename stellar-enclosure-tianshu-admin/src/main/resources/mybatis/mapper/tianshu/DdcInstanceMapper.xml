@@ -5,6 +5,8 @@
     <resultMap id="DdcInstancePOResultMap" type="top.egon.cola.component.tianshu.admin.model.po.DdcInstancePO">
         <id property="id" column="id"/>
         <result property="tenantId" column="tenant_id"/>
+        <result property="orgId" column="org_id"/>
+        <result property="deptId" column="dept_id"/>
         <result property="createUserId" column="create_user_id"/>
         <result property="createTime" column="create_time"/>
         <result property="updateUserId" column="update_user_id"/>
@@ -35,7 +37,7 @@
                 typeHandler="top.egon.cola.component.tianshu.admin.model.convertor.DdcRuntimeMetadataTypeHandler"/>
     </resultMap>
     <sql id="Columns">
-        id, tenant_id, create_user_id, create_time, update_user_id, update_time, deleted_at, version, public_id,
+        id, tenant_id, org_id, dept_id, create_user_id, create_time, update_user_id, update_time, deleted_at, version, public_id,
         instance_id, biz_code, app_code, env, namespace, host, port, pid, sdk_version, lease_id, lease_expire_at,
         resource_server_id, resource_version, credential_id, admission_expires_at, status, last_heartbeat_at,
         created_at, updated_at, runtime_metadata

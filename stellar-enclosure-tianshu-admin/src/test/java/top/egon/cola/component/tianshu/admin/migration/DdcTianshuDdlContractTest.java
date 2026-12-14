@@ -62,7 +62,7 @@ class DdcTianshuDdlContractTest {
     @Test
     void tenantIngressManagementAddsOneManagedVersionAndThreeExactRoutes() throws Exception {
         var manifest = OBJECT_MAPPER.readValue(requiredResource(TIANSHU_MANIFEST), EgonColaDdlManifestBO.class);
-        assertThat(manifest.scripts()).hasSize(15);
+        assertThat(manifest.scripts()).hasSize(16);
         var phase2 = manifest.scripts().get(12);
         assertThat(phase2.version()).isEqualTo("20261202_001");
         assertThat(phase2.sha256()).isEqualTo("983eab7204211f46d352b9cdefafad5ebc3b813d75a105abde58b9fbd3637cb6");
@@ -84,10 +84,10 @@ class DdcTianshuDdlContractTest {
     @Test
     void tenantIngressRouteAuthorityAddsOneManagedTailWithoutNewTopology() throws Exception {
         var manifest = OBJECT_MAPPER.readValue(requiredResource(TIANSHU_MANIFEST), EgonColaDdlManifestBO.class);
-        assertThat(manifest.scripts()).hasSize(15);
+        assertThat(manifest.scripts()).hasSize(16);
         var phase3 = manifest.scripts().get(13);
         assertThat(phase3.sha256()).isEqualTo("6e4d1f839edbe64a65a6a1d543fe7147f09a8b0eabf8b05407d6af6f25d15d34");
-        var routes = manifest.scripts().getLast();
+        var routes = manifest.scripts().get(14);
         assertThat(routes.version()).isEqualTo("20261202_003");
         assertThat(routes.path()).isEqualTo("db/egon-mp/V20261202_003__tianshu_tenant_ingress_route_publication.sql");
         byte[] sql = requiredResource(routes.path());
@@ -161,7 +161,7 @@ class DdcTianshuDdlContractTest {
 
         assertThat(manifest.path("family").asText()).isEqualTo("tianshu");
         assertThat(typedManifest.family()).isEqualTo("tianshu");
-        assertThat(manifest.path("scripts").size()).isEqualTo(15);
+        assertThat(manifest.path("scripts").size()).isEqualTo(16);
         JsonNode receipt = manifest.path("scripts").get(11);
         assertThat(receipt.path("version").asText()).isEqualTo("20261123_001");
         assertThat(receipt.path("path").asText()).isEqualTo("db/egon-mp/V20261123_001__tianshu_metadata_bootstrap_receipt.sql");
@@ -212,7 +212,7 @@ class DdcTianshuDdlContractTest {
         assertThat(typedManifest.scripts().subList(typedManifest.startingIndex(null), typedManifest.scripts().size()))
                 .extracting(EgonColaDdlManifestBO.ScriptBO::version).containsExactly("20261018_001", "20261022_001",
                         "20261023_001", "20261028_001", "20261116_001", "20261117_001", "20261118_001",
-                        "20261119_001", "20261123_001", "20261202_001", "20261202_002", "20261202_003");
+                        "20261119_001", "20261123_001", "20261202_001", "20261202_002", "20261202_003", "20261214_001");
         JsonNode service = manifest.path("scripts").get(10);
         assertThat(service.path("version").asText()).isEqualTo("20261119_001");
         assertThat(service.path("path").asText()).isEqualTo("db/egon-mp/V20261119_001__tianshu_service_observation.sql");
@@ -331,7 +331,7 @@ class DdcTianshuDdlContractTest {
         JsonNode manifest = OBJECT_MAPPER.readTree(requiredResource(OUTBOX_MANIFEST));
         assertThat(manifest.path("family").asText()).isEqualTo("component-outbox");
         int scriptCount = manifest.path("scripts").size();
-        assertThat(scriptCount).as("pinned source-only or coordination-enabled Outbox manifest").isIn(2, 3);
+        assertThat(scriptCount).as("pinned source-only or coordination-enabled Outbox manifest").isIn(2, 3, 4);
         JsonNode script = manifest.path("scripts").get(0);
         assertThat(script.path("version").asText()).isEqualTo("20260924_001");
         String path = script.path("path").asText();
@@ -348,7 +348,7 @@ class DdcTianshuDdlContractTest {
         assertThat(shardScript.path("sha256").asText()).isEqualTo(sha256(shardSql));
         assertThat(new String(shardSql, java.nio.charset.StandardCharsets.UTF_8).toLowerCase(java.util.Locale.ROOT))
                 .contains("add column shard_slot", "ck_outbox_message_shard_identity", "ck_outbox_key_shard_identity");
-        if (scriptCount == 3) {
+        if (scriptCount >= 3) {
             JsonNode coordination = manifest.path("scripts").get(2);
             assertThat(coordination.path("version").asText()).isEqualTo("20261122_001");
             assertThat(coordination.path("path").asText())
@@ -423,6 +423,59 @@ class DdcTianshuDdlContractTest {
         assertThat(yaml).contains("enabled: false", "validate-schema: true",
                 "history-read-statements: [top.egon.cola.component.tianshu.admin.dao.DdcAiResourceMapper.selectIncludingDeletedById]",
                 "restore-statements: []").doesNotContain("tenant-id: 1", "password: postgres");
+    }
+
+    @Test
+    void shardedRuntimePersistenceConfigurationBuildsTwoShardGroupsTimesFourTablesPlusDedicatedSinglePrimary() throws Exception {
+        StandardEnvironment environment = new StandardEnvironment();
+        environment.getPropertySources().addFirst(new MapPropertySource("tianshu-sharded-secrets", Map.of(
+                "TIANSHU_SINGLE_JDBC_URL", "jdbc:postgresql://localhost:5432/tianshu_single_test",
+                "TIANSHU_SHARD_0_JDBC_URL", "jdbc:postgresql://localhost:5432/tianshu_shard_0_test",
+                "TIANSHU_SHARD_1_JDBC_URL", "jdbc:postgresql://localhost:5432/tianshu_shard_1_test",
+                "TIANSHU_DB_USERNAME", "test-user",
+                "TIANSHU_DB_PASSWORD", "test-password")));
+        new YamlPropertySourceLoader().load("tianshu-sharded-persistence",
+                new ClassPathResource("egon-tianshu-sharded-persistence.yml"))
+                .forEach(environment.getPropertySources()::addLast);
+
+        EgonColaShardingProperties sharding = Binder.get(environment)
+                .bind(EgonColaShardingProperties.PREFIX, Bindable.of(EgonColaShardingProperties.class))
+                .get();
+        TransactionalOutboxProperties transactionalOutbox = Binder.get(environment)
+                .bind("egon.cola.component.transactional-outbox", Bindable.of(TransactionalOutboxProperties.class))
+                .get();
+
+        assertThat(sharding.getTables().get("ddc_biz").tablesPerGroup()).isEqualTo(4);
+        assertThat(sharding.getTables().get("egon_cola_outbox_message").tablesPerGroup()).isEqualTo(4);
+        assertThat(sharding.getDataSources()).extracting(EgonColaShardingProperties.PhysicalDataSourceProperties::logicalName)
+                .containsExactly("tianshu_single", "tianshu_0", "tianshu_1");
+        assertThat(transactionalOutbox.isRequireActiveTransaction()).isFalse();
+
+        try (var validators = Validation.buildDefaultValidatorFactory()) {
+            var validationUtils = new top.egon.cola.component.common.core.validation.ValidationUtils(validators.getValidator());
+            var strategyFactory = new top.egon.cola.component.common.mybatis.sharding.strategy.EgonColaShardingStrategyFactory(
+                    validationUtils, Map.of(
+                    "STANDARD_TENANT_ID", new top.egon.cola.component.common.mybatis.sharding.strategy.EgonColaStandardTenantIdShardingStrategy(),
+                    "SINGLE", new top.egon.cola.component.common.mybatis.sharding.strategy.EgonColaSingleTableShardingStrategy()));
+            var yamlLoader = new top.egon.cola.component.common.mybatis.sharding.bootstrap.EgonColaShardingYamlLoader(
+                    strategyFactory, new org.springframework.core.io.DefaultResourceLoader(), environment);
+            var topologyValidator = new top.egon.cola.component.common.mybatis.sharding.bootstrap.EgonColaShardingTopologyValidator(validationUtils);
+            var topology = topologyValidator.validate(sharding, yamlLoader.load(sharding));
+
+            var partitionKey = new top.egon.cola.component.common.mybatis.routing.EgonColaRoutingProfileBO.PartitionKeyBO(0, 0);
+            assertThat(topology.profiles().get("ddc_biz").actualNodes().get(partitionKey)).hasSize(8);
+            assertThat(topology.profiles().get("egon_cola_outbox_message").actualNodes().get(partitionKey)).hasSize(8);
+            assertThat(topology.profiles().get("ddc_config_boot_binding_t0").actualNodes().values().iterator().next().getFirst().group())
+                    .isEqualTo("tianshu_single");
+            assertThat(topology.profiles().get("ts_currency").actualNodes().values().iterator().next().getFirst().group())
+                    .isEqualTo("tianshu_single");
+
+            top.egon.cola.component.tianshu.admin.config.DdcTenantIngressManagementPersistenceGuard
+                    .requireRoutes(sharding, topology.profiles());
+            new top.egon.cola.component.tianshu.admin.config.DdcConfigDeliveryPersistenceConfiguration()
+                    .ddcConfigDeliveryTopologyGuard(sharding, topology.profiles())
+                    .afterSingletonsInstantiated();
+        }
     }
 
     @Test

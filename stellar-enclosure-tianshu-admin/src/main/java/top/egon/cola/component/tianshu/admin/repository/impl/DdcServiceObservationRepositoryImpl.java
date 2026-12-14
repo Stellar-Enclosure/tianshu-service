@@ -125,7 +125,7 @@ public class DdcServiceObservationRepositoryImpl
             for (int attempt = 0; attempt < 3; attempt++) {
                 var stored = mapper.selectActiveForUpdate(new TargetKeyVO(trusted.tenantId(), binding.bindingId(), binding.bindingRevision()));
                 if (stored == null) {
-                    input.setId(identifiers.nextId(input)).setVersion(0L).setDeletedAt(null);
+                    input.setId(identifiers.nextId(input)).setOrgId(0L).setDeptId(0L).setVersion(0L).setDeletedAt(null);
                     input.setCreateUserId(trusted.actor()).setUpdateUserId(trusted.actor());
                     input.setCreateTime(micros(clock.instant())).setUpdateTime(input.getCreateTime());
                     validate(input);
@@ -152,7 +152,9 @@ public class DdcServiceObservationRepositoryImpl
                 if (floor != null && (proposedFloor == null || floor.isAfter(proposedFloor))) {
                     next.put("invalidationFloor", floor.toString());
                 }
-                input.setViewJson(next).setId(stored.getId()).setVersion(stored.getVersion());
+                input.setViewJson(next).setId(stored.getId()).setVersion(stored.getVersion())
+                        .setOrgId(stored.getOrgId() == null ? 0L : stored.getOrgId())
+                        .setDeptId(stored.getDeptId() == null ? 0L : stored.getDeptId());
                 input.setCreateUserId(stored.getCreateUserId()).setCreateTime(stored.getCreateTime());
                 input.setUpdateUserId(trusted.actor()).setUpdateTime(latest(micros(clock.instant()), stored.getUpdateTime()));
                 validate(input);

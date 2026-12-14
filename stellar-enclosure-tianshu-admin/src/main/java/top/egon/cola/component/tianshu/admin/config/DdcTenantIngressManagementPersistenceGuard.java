@@ -47,24 +47,47 @@ public final class DdcTenantIngressManagementPersistenceGuard {
 
     public static void requireRoutes(EgonColaShardingProperties sharding, Map<String, EgonColaRoutingProfileBO> profiles) {
         DdcTenantIngressPersistenceGuard.requireRoutes(sharding, profiles);
-        var primary = sharding.getDataSources().getFirst();
+        boolean singleSlot = sharding.getDataSources().size() == 1
+                && profiles.values().stream().allMatch(p -> p.actualNodes().values().stream().allMatch(n -> n.size() <= 1));
+        if (singleSlot) {
+            var primary = sharding.getDataSources().getFirst();
+            for (String table : TABLES) {
+                var route = sharding.getTables().get(table);
+                var profile = profiles.get(table);
+                var expected = Map.of(new PartitionKeyBO(0, 0),
+                        List.of(new EgonColaPhysicalTargetBO(primary.logicalName(), "public", table + "_t0")));
+                if (route == null || !"STANDARD_TENANT_ID".equals(route.type())
+                        || profile == null || profile.kind() != TableKindEnum.TENANT_LEGACY || profile.tenantSlotCount() != 1
+                        || profile.secondaryBucketCount() != 1 || !expected.equals(profile.actualNodes())) {
+                    throw new IllegalStateException("TIANSHU_TENANT_INGRESS_MANAGEMENT_ROUTE_MISMATCH: " + table);
+                }
+            }
+            return;
+        }
+        java.util.Set<String> declaredPrimaries = new java.util.LinkedHashSet<>();
+        sharding.getDataSources().forEach(ds -> declaredPrimaries.add(ds.logicalName()));
         for (String table : TABLES) {
             var route = sharding.getTables().get(table);
-            var profile = profiles.get(table);
-            var expected = Map.of(new PartitionKeyBO(0, 0),
-                    List.of(new EgonColaPhysicalTargetBO(primary.logicalName(), "public", table + "_t0")));
-            if (route == null || !"STANDARD_TENANT_ID".equals(route.type())
-                    || profile == null || profile.kind() != TableKindEnum.TENANT_LEGACY || profile.tenantSlotCount() != 1
-                    || profile.secondaryBucketCount() != 1 || !expected.equals(profile.actualNodes())) {
+            if (route == null || !"STANDARD_TENANT_ID".equals(route.type())) {
                 throw new IllegalStateException("TIANSHU_TENANT_INGRESS_MANAGEMENT_ROUTE_MISMATCH: " + table);
             }
+            DdcTenantIngressPersistenceGuard.requireTenantShardedTable(
+                    profiles, table, declaredPrimaries, "TIANSHU_TENANT_INGRESS_MANAGEMENT_ROUTE_MISMATCH: ");
         }
     }
 
     static void validateSchema(DatabaseMetaData metadata, Connection connection) throws SQLException {
+        validateSchema(metadata, connection, false);
+    }
+
+    static void validateSchema(DatabaseMetaData metadata, Connection connection, boolean multishard) throws SQLException {
         for (String table : TABLES) {
             String physical = table + "_t0";
             var expected = new HashSet<>(COMMON_COLUMNS);
+            if (multishard) {
+                expected.add("org_id");
+                expected.add("dept_id");
+            }
             expected.addAll(COLUMNS.get(table));
             var columns = new HashSet<String>();
             try (var rows = metadata.getColumns(null, "public", physical, null)) {

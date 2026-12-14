@@ -355,7 +355,7 @@ public class DdcTenantIngressManagementRepositoryImpl
     }
 
     private <T extends EgonModel<T>> void prepareInsert(T row, WriteContextBO context) {
-        row.setId(identifiers.nextId(row)).setTenantId(context.tenantId()).setVersion(0L)
+        row.setId(identifiers.nextId(row)).setTenantId(context.tenantId()).setOrgId(0L).setDeptId(0L).setVersion(0L)
                 .setCreateUserId(context.actor()).setCreateTime(context.now())
                 .setUpdateUserId(context.actor()).setUpdateTime(context.now());
     }

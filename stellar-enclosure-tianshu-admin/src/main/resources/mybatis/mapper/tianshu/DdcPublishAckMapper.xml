@@ -5,6 +5,8 @@
     <resultMap id="DdcPublishAckPOResultMap" type="top.egon.cola.component.tianshu.admin.model.po.DdcPublishAckPO">
         <id property="id" column="id"/>
         <result property="tenantId" column="tenant_id"/>
+        <result property="orgId" column="org_id"/>
+        <result property="deptId" column="dept_id"/>
         <result property="createUserId" column="create_user_id"/>
         <result property="createTime" column="create_time"/>
         <result property="updateUserId" column="update_user_id"/>
@@ -28,7 +30,7 @@
         <result property="ackAt" column="ack_at"/>
     </resultMap>
     <sql id="Columns">
-        id, tenant_id, create_user_id, create_time, update_user_id, update_time, deleted_at, version, public_id,
+        id, tenant_id, org_id, dept_id, create_user_id, create_time, update_user_id, update_time, deleted_at, version, public_id,
         change_id, instance_id, lease_id, content_checksum, biz_code, app_code, env, namespace, config_key,
         target_version, current_version, ack_status, error_message, ack_at
     </sql>

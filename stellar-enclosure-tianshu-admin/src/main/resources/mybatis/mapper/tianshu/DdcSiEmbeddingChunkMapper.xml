@@ -6,6 +6,8 @@
                type="top.egon.cola.component.tianshu.admin.model.po.DdcSiEmbeddingChunkPO">
         <id property="id" column="id"/>
         <result property="tenantId" column="tenant_id"/>
+        <result property="orgId" column="org_id"/>
+        <result property="deptId" column="dept_id"/>
         <result property="createUserId" column="create_user_id"/>
         <result property="createTime" column="create_time"/>
         <result property="updateUserId" column="update_user_id"/>
@@ -31,7 +33,7 @@
     </resultMap>
 
     <sql id="ChunkColumns">
-        id, tenant_id, create_user_id, create_time, update_user_id, update_time, deleted_at, version,
+        id, tenant_id, org_id, dept_id, create_user_id, create_time, update_user_id, update_time, deleted_at, version,
         resource_id, version_id, env_code, namespace_id, kind, chunk_index, chunk_text, chunk_sha256,
         embedding, indexed_time
     </sql>
@@ -52,11 +54,11 @@
 
     <insert id="insertChunk">
         INSERT INTO ddc_si_embedding_chunk (
-            id, tenant_id, create_user_id, create_time, update_user_id, update_time, deleted_at, version,
+            id, tenant_id, org_id, dept_id, create_user_id, create_time, update_user_id, update_time, deleted_at, version,
             resource_id, version_id, env_code, namespace_id, kind, chunk_index, chunk_text, chunk_sha256,
             embedding, search_tsv, indexed_time
         ) VALUES (
-            #{chunk.id}, #{chunk.tenantId}, #{chunk.createUserId}, #{chunk.createTime}, #{chunk.updateUserId},
+            #{chunk.id}, #{chunk.tenantId}, 0, 0, #{chunk.createUserId}, #{chunk.createTime}, #{chunk.updateUserId},
             #{chunk.updateTime}, #{chunk.deletedAt}, #{chunk.version}, #{chunk.resourceId}, #{chunk.versionId},
             #{chunk.envCode}, #{chunk.namespaceId}, #{chunk.kind}, #{chunk.chunkIndex}, #{chunk.chunkText},
             #{chunk.chunkSha256}, CAST(#{embeddingLiteral} AS vector),

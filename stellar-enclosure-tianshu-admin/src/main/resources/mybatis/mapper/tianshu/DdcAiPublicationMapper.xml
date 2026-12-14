@@ -6,6 +6,8 @@
                type="top.egon.cola.component.tianshu.admin.model.po.DdcAiPublicationPO">
         <id property="id" column="id"/>
         <result property="tenantId" column="tenant_id"/>
+        <result property="orgId" column="org_id"/>
+        <result property="deptId" column="dept_id"/>
         <result property="createUserId" column="create_user_id"/>
         <result property="createTime" column="create_time"/>
         <result property="updateUserId" column="update_user_id"/>
@@ -25,7 +27,7 @@
     </resultMap>
 
     <sql id="PublicationColumns">
-        p.id, p.tenant_id, p.create_user_id, p.create_time, p.update_user_id, p.update_time, p.deleted_at, p.version,
+        p.id, p.tenant_id, p.org_id, p.dept_id, p.create_user_id, p.create_time, p.update_user_id, p.update_time, p.deleted_at, p.version,
         p.resource_id, p.operation, p.request_id, p.request_sha256, p.previous_version_id, p.target_version_id,
         p.source_version_id, p.result_revision, p.target_created
     </sql>

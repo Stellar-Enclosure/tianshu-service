@@ -5,6 +5,8 @@
     <resultMap id="DdcConfigVersionPOResultMap" type="top.egon.cola.component.tianshu.admin.model.po.DdcConfigVersionPO">
         <id property="id" column="id"/>
         <result property="tenantId" column="tenant_id"/>
+        <result property="orgId" column="org_id"/>
+        <result property="deptId" column="dept_id"/>
         <result property="createUserId" column="create_user_id"/>
         <result property="createTime" column="create_time"/>
         <result property="updateUserId" column="update_user_id"/>
@@ -33,7 +35,7 @@
     </resultMap>
 
     <sql id="VersionColumns">
-        v.id, v.tenant_id, v.create_user_id, v.create_time, v.update_user_id, v.update_time, v.deleted_at, v.version,
+        v.id, v.tenant_id, v.org_id, v.dept_id, v.create_user_id, v.create_time, v.update_user_id, v.update_time, v.deleted_at, v.version,
         v.public_id, v.config_id, v.app_code, v.env, v.namespace, v.config_key, v.config_revision, v.old_value,
         v.new_value, v.manifest_json, v.value_type, v.change_type, v.change_reason, v.operator, v.operator_ip, v.created_at, v.biz_code,
         c.public_id AS config_public_id

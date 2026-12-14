@@ -6,6 +6,8 @@
                type="top.egon.cola.component.tianshu.admin.model.po.DdcSiBindingPO">
         <id property="id" column="id"/>
         <result property="tenantId" column="tenant_id"/>
+        <result property="orgId" column="org_id"/>
+        <result property="deptId" column="dept_id"/>
         <result property="createUserId" column="create_user_id"/>
         <result property="createTime" column="create_time"/>
         <result property="updateUserId" column="update_user_id"/>
@@ -25,7 +27,7 @@
     </resultMap>
 
     <sql id="BindingColumns">
-        id, tenant_id, create_user_id, create_time, update_user_id, update_time, deleted_at, version,
+        id, tenant_id, org_id, dept_id, create_user_id, create_time, update_user_id, update_time, deleted_at, version,
         biz_code, namespace_id, env_code, app_code, kind, resource_id, resource_key, pinned_version_no,
         binding_status, bound_time
     </sql>

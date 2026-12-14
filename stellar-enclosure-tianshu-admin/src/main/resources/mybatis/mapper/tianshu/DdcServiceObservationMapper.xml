@@ -4,6 +4,8 @@
     <resultMap id="Observation" type="top.egon.cola.component.tianshu.admin.model.po.DdcServiceObservationPO">
         <id property="id" column="id"/>
         <result property="tenantId" column="tenant_id"/>
+        <result property="orgId" column="org_id"/>
+        <result property="deptId" column="dept_id"/>
         <result property="createUserId" column="create_user_id"/>
         <result property="createTime" column="create_time"/>
         <result property="updateUserId" column="update_user_id"/>
@@ -27,14 +29,14 @@
         <result property="recordedAt" column="recorded_at"/>
         <result property="viewJson" column="view_json" jdbcType="OTHER" typeHandler="top.egon.cola.component.tianshu.admin.dao.typehandler.DdcJsonbTypeHandler"/>
     </resultMap>
-    <sql id="Columns">id, tenant_id, create_user_id, create_time, update_user_id, update_time, deleted_at, version, identity_tenant_id, binding_id, binding_revision, binding_fingerprint, cluster_id, k8s_namespace, service_name, service_uid, port_name, service_port, writer_epoch, report_seq, observed_at, valid_until, recorded_at, view_json</sql>
+    <sql id="Columns">id, tenant_id, org_id, dept_id, create_user_id, create_time, update_user_id, update_time, deleted_at, version, identity_tenant_id, binding_id, binding_revision, binding_fingerprint, cluster_id, k8s_namespace, service_name, service_uid, port_name, service_port, writer_epoch, report_seq, observed_at, valid_until, recorded_at, view_json</sql>
     <sql id="Key">tenant_id = #{key.tenantId} AND binding_id = #{key.bindingId}
         AND binding_revision = #{key.bindingRevision} AND deleted_at IS NULL</sql>
     <select id="selectActive" resultMap="Observation">SELECT <include refid="Columns"/> FROM ddc_service_observation WHERE <include refid="Key"/></select>
     <select id="selectActiveForUpdate" resultMap="Observation">SELECT <include refid="Columns"/> FROM ddc_service_observation WHERE <include refid="Key"/> FOR UPDATE</select>
     <insert id="insertIfAbsent">
         INSERT INTO ddc_service_observation (<include refid="Columns"/>) VALUES (
-            #{row.id}, #{row.tenantId}, #{row.createUserId}, #{row.createTime}, #{row.updateUserId}, #{row.updateTime}, NULL, 0, #{row.identityTenantId}, #{row.bindingId}, #{row.bindingRevision}, #{row.bindingFingerprint}, #{row.clusterId}, #{row.k8sNamespace}, #{row.serviceName}, #{row.serviceUid}, #{row.portName}, #{row.servicePort}, #{row.writerEpoch}, #{row.reportSeq}, #{row.observedAt}, #{row.validUntil}, #{row.recordedAt}, #{row.viewJson,jdbcType=OTHER,typeHandler=top.egon.cola.component.tianshu.admin.dao.typehandler.DdcJsonbTypeHandler})
+            #{row.id}, #{row.tenantId}, 0, 0, #{row.createUserId}, #{row.createTime}, #{row.updateUserId}, #{row.updateTime}, NULL, 0, #{row.identityTenantId}, #{row.bindingId}, #{row.bindingRevision}, #{row.bindingFingerprint}, #{row.clusterId}, #{row.k8sNamespace}, #{row.serviceName}, #{row.serviceUid}, #{row.portName}, #{row.servicePort}, #{row.writerEpoch}, #{row.reportSeq}, #{row.observedAt}, #{row.validUntil}, #{row.recordedAt}, #{row.viewJson,jdbcType=OTHER,typeHandler=top.egon.cola.component.tianshu.admin.dao.typehandler.DdcJsonbTypeHandler})
         ON CONFLICT (tenant_id, binding_id, binding_revision, deleted_at) DO NOTHING
     </insert>
     <update id="advance">

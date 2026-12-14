@@ -173,6 +173,8 @@ public class DdcSiSemanticIndexServiceImpl implements DdcSiSemanticIndexService 
                 DdcSiEmbeddingChunkPO po = DdcSiEmbeddingChunkPO.builder()
                         .id(now.toEpochMilli() + (seq++))
                         .tenantId(tenantId)
+                        .orgId(0L)
+                        .deptId(0L)
                         .createUserId("system:si-index")
                         .createTime(now)
                         .updateUserId("system:si-index")

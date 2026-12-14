@@ -16,7 +16,7 @@
         <result property="appCode" column="joined_app_code"/><result property="appName" column="joined_app_name"/>
         <result property="appPublicId" column="joined_app_public_id"/>
     </resultMap>
-    <sql id="Columns">b.id, b.tenant_id, b.create_user_id, b.create_time, b.update_user_id, b.update_time, b.deleted_at,
+    <sql id="Columns">b.id, b.tenant_id, b.org_id, b.dept_id, b.create_user_id, b.create_time, b.update_user_id, b.update_time, b.deleted_at,
         b.version, b.public_id, b.namespace_id, b.env_code, b.app_id, b.enabled, b.created_at, b.updated_at,
         n.biz_code AS joined_biz_code, n.namespace_code AS joined_namespace_code, n.public_id AS joined_namespace_public_id,
         a.app_code AS joined_app_code, a.app_name AS joined_app_name, a.public_id AS joined_app_public_id</sql>

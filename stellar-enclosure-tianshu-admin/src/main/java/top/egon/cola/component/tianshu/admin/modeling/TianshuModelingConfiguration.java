@@ -41,7 +41,11 @@ public class TianshuModelingConfiguration {
         String fingerprint = routeFingerprint.getIfAvailable();
         if (initializer != null && fingerprint != null && !fingerprint.isBlank()) {
             try {
-                DataSource physical = initializer.physicalMetadataDataSource(fingerprint);
+                var physicals = initializer.physicalMetadataDataSources(fingerprint);
+                DataSource physical = physicals.get("tianshu_single");
+                if (physical == null && physicals.size() == 1) {
+                    physical = physicals.values().iterator().next();
+                }
                 if (physical != null) {
                     log.info("Tianshu Enterprise Modeling bound to physical primary DataSource (bypassing ShardingSphere)");
                     return new JdbcTemplate(physical);

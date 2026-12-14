@@ -305,7 +305,13 @@ class DdcConfigWorkloadObservationRepositoryTest {
                 view.currentIncarnations(), view.templateAnnotations(), view.configMapReferences());
     }
 
-    private DdcConfigWorkloadObservationPO copy(DdcConfigWorkloadObservationPO value) { return converter.toSource(converter.toTarget(value)); }
+    private DdcConfigWorkloadObservationPO copy(DdcConfigWorkloadObservationPO value) {
+        if (value == null) return null;
+        var copy = converter.toSource(converter.toTarget(value));
+        copy.setOrgId(value.getOrgId());
+        copy.setDeptId(value.getDeptId());
+        return copy;
+    }
     private static WorkloadViewVO fresh(String pod, long generation, Instant observed, String cm) {
         return new WorkloadViewVO(TARGET, StatusEnum.FRESH, null, observed, observed.plusSeconds(60), null, "workload-uid", generation, generation, 1,
                 List.of(new PodObservationVO(pod, "orders-1", "Running", true, "app", "containerd://" + pod, 0, observed)),

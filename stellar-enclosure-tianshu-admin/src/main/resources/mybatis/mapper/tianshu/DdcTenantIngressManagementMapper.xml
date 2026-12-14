@@ -45,9 +45,9 @@
         </constructor>
     </resultMap>
 
-    <sql id="AuditColumns">id, tenant_id, create_user_id, create_time, update_user_id, update_time, deleted_at, version</sql>
+    <sql id="AuditColumns">id, tenant_id, org_id, dept_id, create_user_id, create_time, update_user_id, update_time, deleted_at, version</sql>
     <sql id="InsertAuditValues">
-        #{row.id}, #{row.tenantId}, #{row.createUserId}, #{row.createTime}, #{row.updateUserId}, #{row.updateTime}, NULL, 0
+        #{row.id}, #{row.tenantId}, 0, 0, #{row.createUserId}, #{row.createTime}, #{row.updateUserId}, #{row.updateTime}, NULL, 0
     </sql>
     <sql id="AdvanceAudit">
         version = version + 1, update_user_id = #{context.actor}, update_time = #{context.now}

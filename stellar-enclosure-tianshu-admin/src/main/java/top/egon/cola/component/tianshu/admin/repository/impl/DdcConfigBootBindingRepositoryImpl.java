@@ -164,6 +164,8 @@ public class DdcConfigBootBindingRepositoryImpl
                     }
                     DdcConfigBootBindingPO candidate = converter.toSource(converter.toTarget(expected));
                     candidate.setId(identifiers.nextId(candidate));
+                    candidate.setOrgId(0L);
+                    candidate.setDeptId(0L);
                     candidate.setCreateTime(clock.instant());
                     candidate.setUpdateTime(candidate.getCreateTime());
                     candidate.setCreateUserId(trustedContext.actor());
@@ -210,6 +212,8 @@ public class DdcConfigBootBindingRepositoryImpl
         Objects.requireNonNull(trustedContext, "trustedContext");
         DdcConfigBootBindingPO snapshot = converter.toSource(Objects.requireNonNull(verified, "verified"));
         snapshot.setTenantId(0L);
+        snapshot.setOrgId(0L);
+        snapshot.setDeptId(0L);
         snapshot.setDeletedAt(null);
         snapshot.setVersion(0L);
         snapshot.setCreateUserId(trustedContext.actor());

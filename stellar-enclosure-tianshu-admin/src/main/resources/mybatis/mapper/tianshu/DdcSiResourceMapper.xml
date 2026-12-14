@@ -6,6 +6,8 @@
                type="top.egon.cola.component.tianshu.admin.model.po.DdcSiResourcePO">
         <id property="id" column="id"/>
         <result property="tenantId" column="tenant_id"/>
+        <result property="orgId" column="org_id"/>
+        <result property="deptId" column="dept_id"/>
         <result property="createUserId" column="create_user_id"/>
         <result property="createTime" column="create_time"/>
         <result property="updateUserId" column="update_user_id"/>
@@ -33,14 +35,14 @@
     </resultMap>
 
     <sql id="ResourceColumns">
-        id, tenant_id, create_user_id, create_time, update_user_id, update_time, deleted_at, version,
+        id, tenant_id, org_id, dept_id, create_user_id, create_time, update_user_id, update_time, deleted_at, version,
         biz_code, namespace_id, env_code, app_code, kind, resource_key, display_name, description,
         tags_json, lifecycle_status, source_type, spec_json, content_sha256, last_version_no,
         current_version_id, published_time
     </sql>
 
     <sql id="ResourceProjectionColumns">
-        r.id, r.tenant_id, r.create_user_id, r.create_time, r.update_user_id, r.update_time, r.deleted_at, r.version,
+        r.id, r.tenant_id, r.org_id, r.dept_id, r.create_user_id, r.create_time, r.update_user_id, r.update_time, r.deleted_at, r.version,
         r.biz_code, r.namespace_id, r.env_code, r.app_code, r.kind, r.resource_key, r.display_name, r.description,
         r.tags_json, r.lifecycle_status, r.source_type, r.spec_json, r.content_sha256, r.last_version_no,
         r.current_version_id, r.published_time,

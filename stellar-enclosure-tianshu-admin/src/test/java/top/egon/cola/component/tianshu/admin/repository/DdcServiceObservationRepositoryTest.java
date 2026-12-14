@@ -533,7 +533,11 @@ class DdcServiceObservationRepositoryTest {
     }
 
     private DdcServiceObservationPO copy(DdcServiceObservationPO row) {
-        return converter.toSource(converter.toTarget(row));
+        if (row == null) return null;
+        var copy = converter.toSource(converter.toTarget(row));
+        copy.setOrgId(row.getOrgId());
+        copy.setDeptId(row.getDeptId());
+        return copy;
     }
 
     private static DdcServiceObservationBindingVO binding(String uid, String identity, Set<String> workloads) {

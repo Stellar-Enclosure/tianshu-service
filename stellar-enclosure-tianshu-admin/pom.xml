@@ -21,7 +21,7 @@
         <stellar-enclosure.yuheng.version>0.0.1</stellar-enclosure.yuheng.version>
         <spring-ai.version>2.0.2</spring-ai.version>
         <permission.tianshuStarterArtifact>${project.basedir}/../stellar-enclosure-tianshu-starter/target/stellar-enclosure-tianshu-starter-0.0.2.jar</permission.tianshuStarterArtifact>
-        <transactional-outbox.version>0.0.2-20261127.005907-1</transactional-outbox.version>
+        <transactional-outbox.version>0.0.3</transactional-outbox.version>
         <maven.deploy.skip>true</maven.deploy.skip>
         <gpg.skip>true</gpg.skip>
     </properties>

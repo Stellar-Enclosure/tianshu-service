@@ -218,20 +218,111 @@ public class DdcDatabaseReadyValidator implements SmartInitializingSingleton {
 
     @Override
     public void afterSingletonsInstantiated() {
-        DataSource primary = outboxDdlInitializer.physicalMetadataDataSource(routeFingerprint);
+        Map<String, DataSource> primaries = outboxDdlInitializer.physicalMetadataDataSources(routeFingerprint);
         EgonColaDdlManifestBO manifest = loadTianshuManifest();
         if (DdcTenantIngressManagementPersistenceGuard.includes(manifest)) {
             DdcTenantIngressManagementPersistenceGuard.requireRoutes(sharding, routingProfiles);
         }
-        validateTianshuSchema(primary, routeFingerprint, manifest);
+        if (primaries.size() == 1) {
+            validateTianshuSchema(primaries.values().iterator().next(), routeFingerprint, manifest);
+        } else {
+            validateMultiPrimaryTianshuSchema(primaries, routeFingerprint, manifest, routingProfiles);
+        }
         outboxSchemaMetadataValidator.validate();
-        log.info("Tianshu database readiness validated: tables={} routeFingerprint={}",
-                TIANSHU_TABLES.size() - 1 + DdcPermissionMetadataReadyValidator.tableCount(), routeFingerprint);
+        log.info("Tianshu database readiness validated: primaries={} tables={} routeFingerprint={}",
+                primaries.size(), TIANSHU_TABLES.size() - 1 + DdcPermissionMetadataReadyValidator.tableCount(), routeFingerprint);
+    }
+
+    private static void validateMultiPrimaryTianshuSchema(Map<String, DataSource> primaries,
+                                                          String routeFingerprint,
+                                                          EgonColaDdlManifestBO manifest,
+                                                          Map<String, EgonColaRoutingProfileBO> routingProfiles) {
+        var bootProfile = routingProfiles.get("ddc_config_boot_binding_t0");
+        var bootTargets = bootProfile == null ? null
+                : bootProfile.actualNodes().get(new EgonColaRoutingProfileBO.PartitionKeyBO(0, 0));
+        if (bootTargets == null || bootTargets.size() != 1) {
+            throw new IllegalStateException("TIANSHU_BOOT_BINDING_ROUTE_MISSING");
+        }
+        String bootGroup = bootTargets.getFirst().group();
+        DataSource bootPrimary = primaries.get(bootGroup);
+        if (bootPrimary == null) {
+            throw new IllegalStateException("TIANSHU_BOOT_BINDING_PRIMARY_MISSING: " + bootGroup);
+        }
+
+        var bizProfile = routingProfiles.get("ddc_biz");
+        var shard0Targets = bizProfile == null ? null
+                : bizProfile.actualNodes().get(new EgonColaRoutingProfileBO.PartitionKeyBO(0, 0));
+        if (shard0Targets == null || shard0Targets.size() != 1) {
+            throw new IllegalStateException("TIANSHU_SHARD_0_ROUTE_MISSING");
+        }
+        String shard0Group = shard0Targets.getFirst().group();
+        DataSource shard0Primary = primaries.get(shard0Group);
+        if (shard0Primary == null) {
+            throw new IllegalStateException("TIANSHU_SHARD_0_PRIMARY_MISSING: " + shard0Group);
+        }
+
+        boolean multishard = manifest.scripts().stream().anyMatch(script -> "20261214_001".equals(script.version()));
+        boolean bootSharesShard0 = bootGroup.equals(shard0Group);
+        if (!bootSharesShard0 && DdcCloudDeliveryReadyValidator.isIncludedIn(manifest)) {
+            try (Connection bootConn = bootPrimary.getConnection()) {
+                bootConn.setSchema("public");
+                bootConn.setReadOnly(true);
+                validatePrimaryAndSchema(bootConn);
+                DdcCloudDeliveryReadyValidator.validate(bootConn, multishard, true, false);
+            } catch (SQLException failure) {
+                throw new IllegalStateException("TIANSHU_BOOT_DATABASE_SCHEMA_NOT_READY", failure);
+            }
+        }
+        validateTianshuSchema(shard0Primary, routeFingerprint, manifest, bootSharesShard0, true);
+
+        Map<String, Set<String>> expectedShardTables = new java.util.LinkedHashMap<>();
+        for (var profile : routingProfiles.values()) {
+            if (profile.kind() == EgonColaRoutingProfileBO.TableKindEnum.SINGLE) {
+                continue;
+            }
+            for (var targets : profile.actualNodes().values()) {
+                for (var target : targets) {
+                    if ("public".equals(target.schema())) {
+                        expectedShardTables.computeIfAbsent(target.group(), ignored -> new LinkedHashSet<>())
+                                .add(target.table());
+                    }
+                }
+            }
+        }
+        for (var entry : expectedShardTables.entrySet()) {
+            DataSource shardDs = primaries.get(entry.getKey());
+            if (shardDs == null) {
+                throw new IllegalStateException("TIANSHU_SHARD_PRIMARY_MISSING: " + entry.getKey());
+            }
+            try (Connection conn = shardDs.getConnection()) {
+                conn.setSchema("public");
+                conn.setReadOnly(true);
+                validatePrimaryAndSchema(conn);
+                DatabaseMetaData md = conn.getMetaData();
+                for (String physicalTable : entry.getValue()) {
+                    try (ResultSet relations = md.getTables(null, "public", physicalTable, new String[]{"TABLE"})) {
+                        if (!relations.next() || !physicalTable.equals(relations.getString("TABLE_NAME"))) {
+                            throw new IllegalStateException("TIANSHU_SHARD_TABLE_MISSING: "
+                                    + entry.getKey() + "." + physicalTable);
+                        }
+                    }
+                }
+                validateHistory(conn, manifest, routeFingerprint);
+            } catch (SQLException failure) {
+                throw new IllegalStateException("TIANSHU_SHARD_DATABASE_SCHEMA_NOT_READY: " + entry.getKey(), failure);
+            }
+        }
     }
 
     /** Validates the Tianshu history and relations through the same read-only physical PRIMARY. */
     public static void validateTianshuSchema(DataSource primary, String routeFingerprint,
                                               EgonColaDdlManifestBO manifest) {
+        validateTianshuSchema(primary, routeFingerprint, manifest, true, true);
+    }
+
+    private static void validateTianshuSchema(DataSource primary, String routeFingerprint,
+                                              EgonColaDdlManifestBO manifest,
+                                              boolean includeBoot, boolean includeSharded) {
         Objects.requireNonNull(primary, "primary");
         Objects.requireNonNull(manifest, "manifest");
         if (routeFingerprint == null || !routeFingerprint.matches("[0-9a-f]{64}")) {
@@ -244,6 +335,7 @@ public class DdcDatabaseReadyValidator implements SmartInitializingSingleton {
         boolean cloudDelivery = DdcCloudDeliveryReadyValidator.isIncludedIn(manifest);
         boolean nativeRollout = DdcCloudDeliveryReadyValidator.includesNativeRollout(manifest);
         boolean serviceObservation = DdcCloudDeliveryReadyValidator.includesServiceObservation(manifest);
+        boolean multishard = manifest.scripts().stream().anyMatch(script -> "20261214_001".equals(script.version()));
 
         try (Connection connection = primary.getConnection()) {
             connection.setSchema("public");
@@ -254,30 +346,30 @@ public class DdcDatabaseReadyValidator implements SmartInitializingSingleton {
             }
             validatePrimaryAndSchema(connection);
             validateTables(metadata);
-            validateColumns(metadata, cloudDelivery, nativeRollout);
+            validateColumns(metadata, cloudDelivery, nativeRollout, multishard);
             validateLifecycleIndexes(metadata);
             validateLifecycleIndexPredicates(connection);
             validateNamedConstraints(connection);
-            DdcPermissionMetadataReadyValidator.validate(connection);
+            DdcPermissionMetadataReadyValidator.validate(connection, multishard);
             DdcListTemplateReadyValidator.validate(connection);
             if (cloudDelivery) {
-                DdcCloudDeliveryReadyValidator.validate(connection);
+                DdcCloudDeliveryReadyValidator.validate(connection, multishard, includeBoot, includeSharded);
             }
             if (nativeRollout) {
-                DdcCloudDeliveryReadyValidator.validateNativeRollout(connection);
+                DdcCloudDeliveryReadyValidator.validateNativeRollout(connection, multishard);
             }
             if (serviceObservation) {
-                DdcCloudDeliveryReadyValidator.validateServiceObservation(connection);
+                DdcCloudDeliveryReadyValidator.validateServiceObservation(connection, multishard);
             }
             if (manifest.scripts().stream().anyMatch(script -> "20261123_001".equals(script.version()))) {
                 validateBootstrapReceipt(connection);
             }
             if (manifest.scripts().stream().anyMatch(script -> DdcTenantIngressPersistenceGuard.SCHEMA_VERSION.equals(script.version()))) {
                 validateTenantIngressTables(metadata, connection, manifest.scripts().stream()
-                        .anyMatch(script -> "20261202_003".equals(script.version())));
+                        .anyMatch(script -> "20261202_003".equals(script.version())), multishard);
             }
             if (DdcTenantIngressManagementPersistenceGuard.includes(manifest)) {
-                DdcTenantIngressManagementPersistenceGuard.validateSchema(metadata, connection);
+                DdcTenantIngressManagementPersistenceGuard.validateSchema(metadata, connection, multishard);
             }
             validateHistory(connection, manifest, routeFingerprint);
         } catch (SQLException failure) {
@@ -286,9 +378,13 @@ public class DdcDatabaseReadyValidator implements SmartInitializingSingleton {
     }
 
     private static void validateTenantIngressTables(DatabaseMetaData metadata, Connection connection,
-            boolean routePublication) throws SQLException {
-        Set<String> common = Set.of("id", "tenant_id", "create_user_id", "create_time", "update_user_id",
-                "update_time", "deleted_at", "version", "fence");
+            boolean routePublication, boolean multishard) throws SQLException {
+        Set<String> common = new LinkedHashSet<>(Set.of("id", "tenant_id", "create_user_id", "create_time", "update_user_id",
+                "update_time", "deleted_at", "version", "fence"));
+        if (multishard) {
+            common.add("org_id");
+            common.add("dept_id");
+        }
         Map<String, Set<String>> required = Map.of(
                 "ddc_tenant_ingress_binding", Set.of("environment", "host", "identity_tenant_id", "revoked"),
                 "ddc_tenant_ingress_snapshot", Set.of("binding_id", "revision", "digest", "material", "state"));
@@ -443,7 +539,12 @@ public class DdcDatabaseReadyValidator implements SmartInitializingSingleton {
         }
     }
 
-    private static void validateColumns(DatabaseMetaData metadata, boolean cloudDelivery, boolean nativeRollout)
+    private static final Set<String> NON_EGON_MODEL_TABLES = Set.of(
+            "ddc_list_definition_t0", "ddc_list_template_t0", "ddc_list_template_column_t0",
+            "ddc_list_selection_t0", "ddl_history");
+
+    private static void validateColumns(DatabaseMetaData metadata, boolean cloudDelivery, boolean nativeRollout,
+                                        boolean multishard)
             throws SQLException {
         for (String table : TIANSHU_TABLES) {
             Set<String> actual = new LinkedHashSet<>();
@@ -453,6 +554,11 @@ public class DdcDatabaseReadyValidator implements SmartInitializingSingleton {
                 }
             }
             Set<String> expected = TABLE_COLUMNS.get(table);
+            if (multishard && !NON_EGON_MODEL_TABLES.contains(table)) {
+                expected = new LinkedHashSet<>(expected);
+                expected.add("org_id");
+                expected.add("dept_id");
+            }
             if (cloudDelivery && "ddc_config_version_t0".equals(table)) {
                 expected = new LinkedHashSet<>(expected);
                 expected.add("manifest_json");

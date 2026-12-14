@@ -4,6 +4,8 @@
     <resultMap id="DdcConfigBootBindingPOResultMap" type="top.egon.cola.component.tianshu.admin.model.po.DdcConfigBootBindingPO">
         <id property="id" column="id"/>
         <result property="tenantId" column="tenant_id"/>
+        <result property="orgId" column="org_id"/>
+        <result property="deptId" column="dept_id"/>
         <result property="createUserId" column="create_user_id"/>
         <result property="createTime" column="create_time"/>
         <result property="updateUserId" column="update_user_id"/>
@@ -21,17 +23,17 @@
 
     <insert id="insertIfAbsent">
         INSERT INTO ddc_config_boot_binding_t0 (
-            id, tenant_id, create_user_id, create_time, update_user_id, update_time, deleted_at, version,
+            id, tenant_id, org_id, dept_id, create_user_id, create_time, update_user_id, update_time, deleted_at, version,
             cluster_id, pod_uid, container_name, container_id, boot_id, workload_uid, k8s_namespace
         ) VALUES (
-            #{record.id}, 0, #{record.createUserId}, #{record.createTime}, #{record.updateUserId},
+            #{record.id}, 0, 0, 0, #{record.createUserId}, #{record.createTime}, #{record.updateUserId},
             #{record.updateTime}, NULL, 0, #{record.clusterId}, #{record.podUid}, #{record.containerName},
             #{record.containerId}, #{record.bootId}, #{record.workloadUid}, #{record.k8sNamespace}
         ) ON CONFLICT (cluster_id, pod_uid, container_name, container_id) DO NOTHING
     </insert>
 
     <select id="findByIncarnation" resultMap="DdcConfigBootBindingPOResultMap">
-        SELECT id, tenant_id, create_user_id, create_time, update_user_id, update_time, deleted_at, version,
+        SELECT id, tenant_id, org_id, dept_id, create_user_id, create_time, update_user_id, update_time, deleted_at, version,
                cluster_id, pod_uid, container_name, container_id, boot_id, workload_uid, k8s_namespace
         FROM ddc_config_boot_binding_t0
         WHERE tenant_id = 0 AND deleted_at IS NULL

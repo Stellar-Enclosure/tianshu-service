@@ -15,6 +15,7 @@ import top.egon.cola.component.common.mybatis.sharding.EgonColaShardingPropertie
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Keeps the config boot authority and tenant receipt transactions on the validated physical PRIMARY. */
 @Configuration(value = "ddcConfigDeliveryPersistenceConfiguration", proxyBeanMethods = false)
@@ -74,19 +75,68 @@ public class DdcConfigDeliveryPersistenceConfiguration {
     private static void validateRoutes(EgonColaShardingProperties properties, Map<String, EgonColaRoutingProfileBO> profiles) {
         if (!properties.isEnabled() || properties.getMode() != EgonColaShardingProperties.ModeEnum.SHARDING
                 || properties.getConfigStyle() != EgonColaShardingProperties.ConfigStyleEnum.STRATEGY
-                || !"LOCAL".equals(properties.getTransactionDefaultType()) || properties.getDataSources().size() != 1) {
+                || !"LOCAL".equals(properties.getTransactionDefaultType()) || properties.getDataSources().isEmpty()) {
             throw new IllegalStateException("TIANSHU_CONFIG_DELIVERY_SINGLE_PRIMARY_REQUIRED");
         }
-        var primary = properties.getDataSources().getFirst();
-        if (primary.role() != EgonColaShardingProperties.DataSourceRoleEnum.PRIMARY
-                || !primary.name().equals(primary.logicalName()) || !"org.postgresql.Driver".equals(primary.driverClassName())) {
-            throw new IllegalStateException("TIANSHU_CONFIG_DELIVERY_SINGLE_PRIMARY_REQUIRED");
+        Set<String> declaredPrimaries = new java.util.LinkedHashSet<>();
+        for (var primary : properties.getDataSources()) {
+            if (primary.role() != EgonColaShardingProperties.DataSourceRoleEnum.PRIMARY
+                    || !primary.name().equals(primary.logicalName()) || !"org.postgresql.Driver".equals(primary.driverClassName())) {
+                throw new IllegalStateException("TIANSHU_CONFIG_DELIVERY_SINGLE_PRIMARY_REQUIRED");
+            }
+            declaredPrimaries.add(primary.logicalName());
         }
-        requireRoute(profiles, BOOT_TABLE, BOOT_TABLE, TableKindEnum.SINGLE, primary.logicalName());
-        requireRoute(profiles, RECEIPT_TABLE, RECEIPT_TABLE + "_t0", TableKindEnum.TENANT_LEGACY, primary.logicalName());
-        requireRoute(profiles, OBSERVATION_TABLE, OBSERVATION_TABLE + "_t0", TableKindEnum.TENANT_LEGACY, primary.logicalName());
-        requireRoute(profiles, SERVICE_OBSERVATION_TABLE, SERVICE_OBSERVATION_TABLE + "_t0", TableKindEnum.TENANT_LEGACY, primary.logicalName());
-        requireRoute(profiles, VERSION_TABLE, VERSION_TABLE + "_t0", TableKindEnum.TENANT_LEGACY, primary.logicalName());
+        boolean singleSlot = properties.getDataSources().size() == 1
+                && profiles.values().stream().allMatch(p -> p.actualNodes().values().stream().allMatch(n -> n.size() <= 1));
+        if (singleSlot) {
+            var primary = properties.getDataSources().getFirst();
+            requireRoute(profiles, BOOT_TABLE, BOOT_TABLE, TableKindEnum.SINGLE, primary.logicalName());
+            requireRoute(profiles, RECEIPT_TABLE, RECEIPT_TABLE + "_t0", TableKindEnum.TENANT_LEGACY, primary.logicalName());
+            requireRoute(profiles, OBSERVATION_TABLE, OBSERVATION_TABLE + "_t0", TableKindEnum.TENANT_LEGACY, primary.logicalName());
+            requireRoute(profiles, SERVICE_OBSERVATION_TABLE, SERVICE_OBSERVATION_TABLE + "_t0", TableKindEnum.TENANT_LEGACY, primary.logicalName());
+            requireRoute(profiles, VERSION_TABLE, VERSION_TABLE + "_t0", TableKindEnum.TENANT_LEGACY, primary.logicalName());
+            return;
+        }
+        requireSingleBootRoute(profiles, declaredPrimaries);
+        for (String logicalTable : List.of(RECEIPT_TABLE, OBSERVATION_TABLE, SERVICE_OBSERVATION_TABLE, VERSION_TABLE)) {
+            requireTenantShardedRoute(profiles, logicalTable, declaredPrimaries);
+        }
+    }
+
+    private static void requireSingleBootRoute(Map<String, EgonColaRoutingProfileBO> profiles, Set<String> declaredPrimaries) {
+        var profile = profiles.get(BOOT_TABLE);
+        var targets = profile == null ? null : profile.actualNodes().get(new PartitionKeyBO(0, 0));
+        if (profile == null || profile.kind() != TableKindEnum.SINGLE || profile.tenantSlotCount() != 1
+                || profile.secondaryBucketCount() != 1 || profile.actualNodes().size() != 1
+                || targets == null || targets.size() != 1
+                || !declaredPrimaries.contains(targets.getFirst().group())
+                || !"public".equals(targets.getFirst().schema())
+                || !BOOT_TABLE.equals(targets.getFirst().table())) {
+            throw new IllegalStateException("TIANSHU_CONFIG_DELIVERY_ROUTE_MISMATCH: " + BOOT_TABLE);
+        }
+    }
+
+    private static void requireTenantShardedRoute(Map<String, EgonColaRoutingProfileBO> profiles,
+                                                  String logicalTable,
+                                                  Set<String> declaredPrimaries) {
+        var profile = profiles.get(logicalTable);
+        var targets = profile == null ? null : profile.actualNodes().get(new PartitionKeyBO(0, 0));
+        if (profile == null
+                || profile.kind() != TableKindEnum.TENANT_LEGACY
+                || profile.tenantSlotCount() != 1
+                || profile.secondaryBucketCount() != 1
+                || profile.actualNodes().size() != 1
+                || targets == null || targets.isEmpty()) {
+            throw new IllegalStateException("TIANSHU_CONFIG_DELIVERY_ROUTE_MISMATCH: " + logicalTable);
+        }
+        for (int slot = 0; slot < targets.size(); slot++) {
+            var target = targets.get(slot);
+            if (!declaredPrimaries.contains(target.group())
+                    || !"public".equals(target.schema())
+                    || !(logicalTable + "_t" + slot).equals(target.table())) {
+                throw new IllegalStateException("TIANSHU_CONFIG_DELIVERY_ROUTE_MISMATCH: " + logicalTable);
+            }
+        }
     }
 
     private static void requireRoute(Map<String, EgonColaRoutingProfileBO> profiles, String logicalTable,

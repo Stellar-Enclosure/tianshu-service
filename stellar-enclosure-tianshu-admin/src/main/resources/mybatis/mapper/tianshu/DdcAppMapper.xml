@@ -13,7 +13,7 @@
         <result property="createdAt" column="created_at"/><result property="updatedAt" column="updated_at"/>
         <result property="bizCode" column="biz_code"/>
     </resultMap>
-    <sql id="Columns">id, tenant_id, create_user_id, create_time, update_user_id, update_time, deleted_at, version,
+    <sql id="Columns">id, tenant_id, org_id, dept_id, create_user_id, create_time, update_user_id, update_time, deleted_at, version,
         public_id, app_code, app_name, owner, description, enabled, created_at, updated_at, biz_code</sql>
     <select id="selectActiveById" resultMap="DdcAppPOResultMap">SELECT <include refid="Columns"/> FROM ddc_app
         WHERE tenant_id = #{tenantId} AND id = #{id} AND deleted_at IS NULL</select>

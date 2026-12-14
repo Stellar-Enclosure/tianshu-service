@@ -143,14 +143,18 @@ final class DdcPermissionMetadataReadyValidator {
     static int tableCount() { return TABLE_COLUMNS.size(); }
 
     static void validate(Connection connection) throws SQLException {
-        validateColumns(connection.getMetaData());
+        validate(connection, false);
+    }
+
+    static void validate(Connection connection, boolean multishard) throws SQLException {
+        validateColumns(connection.getMetaData(), multishard);
         validateConstraints(connection);
         validateIndexes(connection);
         validateFunctions(connection);
         validateTriggers(connection);
     }
 
-    private static void validateColumns(DatabaseMetaData metadata) throws SQLException {
+    private static void validateColumns(DatabaseMetaData metadata, boolean multishard) throws SQLException {
         for (var entry : TABLE_COLUMNS.entrySet()) {
             try (ResultSet tables = metadata.getTables(null, "public", entry.getKey(), new String[]{"TABLE"})) {
                 if (!tables.next() || !entry.getKey().equals(tables.getString("TABLE_NAME"))) {
@@ -161,7 +165,13 @@ final class DdcPermissionMetadataReadyValidator {
             try (ResultSet columns = metadata.getColumns(null, "public", entry.getKey(), null)) {
                 while (columns.next()) actual.add(columns.getString("COLUMN_NAME").toLowerCase(Locale.ROOT));
             }
-            if (!entry.getValue().equals(actual)) throw invalid("COLUMN_SET_MISMATCH", entry.getKey());
+            Set<String> expected = entry.getValue();
+            if (multishard) {
+                expected = new LinkedHashSet<>(expected);
+                expected.add("org_id");
+                expected.add("dept_id");
+            }
+            if (!expected.equals(actual)) throw invalid("COLUMN_SET_MISMATCH", entry.getKey());
         }
     }
 

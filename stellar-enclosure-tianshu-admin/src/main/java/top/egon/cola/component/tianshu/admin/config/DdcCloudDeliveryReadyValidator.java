@@ -75,22 +75,38 @@ final class DdcCloudDeliveryReadyValidator {
     }
 
     static void validate(Connection connection) throws SQLException {
+        validate(connection, false, true, true);
+    }
+
+    static void validate(Connection connection, boolean multishard, boolean includeBoot, boolean includeSharded) throws SQLException {
         DatabaseMetaData metadata = connection.getMetaData();
-        validateTable(metadata, BOOT, BOOT_COLUMNS, Set.of("deleted_at"));
-        validateTable(metadata, RECEIPT, RECEIPT_COLUMNS, RECEIPT_NULLABLE);
-        requireJsonb(metadata, CONFIG_VERSION, "manifest_json", true);
-        requireJsonb(metadata, SI_VERSION, "dependency_manifest_json", true);
-        requireJsonb(metadata, RECEIPT, "scope_json", false);
-        validateConstraints(connection);
-        validateReceiptIndexes(connection);
-        validateBootTrigger(connection);
+        if (includeBoot) {
+            validateTable(metadata, BOOT, BOOT_COLUMNS, Set.of("deleted_at"), multishard);
+        }
+        if (includeSharded) {
+            validateTable(metadata, RECEIPT, RECEIPT_COLUMNS, RECEIPT_NULLABLE, multishard);
+            requireJsonb(metadata, CONFIG_VERSION, "manifest_json", true);
+            requireJsonb(metadata, SI_VERSION, "dependency_manifest_json", true);
+            requireJsonb(metadata, RECEIPT, "scope_json", false);
+        }
+        validateConstraints(connection, includeBoot, includeSharded);
+        if (includeSharded) {
+            validateReceiptIndexes(connection);
+        }
+        if (includeBoot) {
+            validateBootTrigger(connection);
+        }
     }
 
     static void validateNativeRollout(Connection connection) throws SQLException {
+        validateNativeRollout(connection, false);
+    }
+
+    static void validateNativeRollout(Connection connection, boolean multishard) throws SQLException {
         var metadata = connection.getMetaData();
         validateTable(metadata, WORKLOAD_OBSERVATION, Set.of("target_binding_id", "target_revision", "cluster_id",
                 "k8s_namespace", "workload_uid", "observed_at", "valid_until", "recorded_at", "view_json"),
-                Set.of("deleted_at", "observed_at", "valid_until"));
+                Set.of("deleted_at", "observed_at", "valid_until"), multishard);
         requireJsonb(metadata, WORKLOAD_OBSERVATION, "view_json", false);
         requireJsonb(metadata, "ddc_publish_task_t0", "platform_evidence", true);
         String constraints = """
@@ -126,11 +142,15 @@ final class DdcCloudDeliveryReadyValidator {
     }
 
     static void validateServiceObservation(Connection connection) throws SQLException {
+        validateServiceObservation(connection, false);
+    }
+
+    static void validateServiceObservation(Connection connection, boolean multishard) throws SQLException {
         String table = "ddc_service_observation_t0";
         validateTable(connection.getMetaData(), table, Set.of("identity_tenant_id", "binding_id", "binding_revision",
                 "binding_fingerprint", "cluster_id", "k8s_namespace", "service_name", "service_uid", "port_name", "service_port",
                 "writer_epoch", "report_seq", "observed_at", "valid_until", "recorded_at", "view_json"),
-                Set.of("deleted_at", "observed_at", "valid_until"));
+                Set.of("deleted_at", "observed_at", "valid_until"), multishard);
         requireJsonb(connection.getMetaData(), table, "view_json", false);
         String constraints = """
                 SELECT c.conname,c.contype,c.convalidated,c.condeferrable,
@@ -170,7 +190,8 @@ final class DdcCloudDeliveryReadyValidator {
         }
     }
 
-    private static void validateTable(DatabaseMetaData metadata, String table, Set<String> fields, Set<String> nullable)
+    private static void validateTable(DatabaseMetaData metadata, String table, Set<String> fields, Set<String> nullable,
+                                      boolean multishard)
             throws SQLException {
         Map<String, Boolean> definitions = new HashMap<>();
         try (ResultSet columns = metadata.getColumns(null, SCHEMA, table, null)) {
@@ -185,6 +206,10 @@ final class DdcCloudDeliveryReadyValidator {
         }
         Map<String, Boolean> expected = new HashMap<>();
         MODEL_COLUMNS.forEach(column -> expected.put(column, nullable.contains(column)));
+        if (multishard) {
+            expected.put("org_id", false);
+            expected.put("dept_id", false);
+        }
         fields.forEach(column -> expected.put(column, nullable.contains(column)));
         require(expected.equals(definitions), table + " columns");
     }
@@ -204,7 +229,11 @@ final class DdcCloudDeliveryReadyValidator {
         }
     }
 
-    private static void validateConstraints(Connection connection) throws SQLException {
+    private static void validateConstraints(Connection connection, boolean includeBoot, boolean includeSharded) throws SQLException {
+        Set<String> checkedTables = new java.util.LinkedHashSet<>();
+        if (includeBoot) checkedTables.add(BOOT);
+        if (includeSharded) checkedTables.addAll(Set.of(RECEIPT, CONFIG_VERSION, SI_VERSION));
+        if (checkedTables.isEmpty()) return;
         String sql = """
                 /* tianshu cloud delivery constraints */
                 SELECT t.relname,c.conname,c.contype,c.convalidated,c.condeferrable,
@@ -222,7 +251,7 @@ final class DdcCloudDeliveryReadyValidator {
                 LEFT JOIN pg_catalog.pg_class rt ON rt.oid=c.confrelid
                 LEFT JOIN pg_catalog.pg_namespace rn ON rn.oid=rt.relnamespace
                 WHERE n.nspname='public' AND t.relname IN (%s) AND c.contype IN ('p','u','f','c')
-                """.formatted(quoted(Set.of(BOOT, RECEIPT, CONFIG_VERSION, SI_VERSION)));
+                """.formatted(quoted(checkedTables));
         Map<String, ConstraintVO> definitions = new HashMap<>();
         try (var statement = connection.prepareStatement(sql); ResultSet rows = statement.executeQuery()) {
             while (rows.next()) {
@@ -231,22 +260,26 @@ final class DdcCloudDeliveryReadyValidator {
                         rows.getString(9), rows.getString(10), rows.getString(11), rows.getString(12)));
             }
         }
-        requireKey(definitions, BOOT, "pk_config_boot_binding", "p", "id");
-        requireKey(definitions, BOOT, "uk_config_boot_binding_incarnation", "u", BOOT_KEY);
-        requireKey(definitions, RECEIPT, "pk_config_process_receipt", "p", "id");
-        requireKey(definitions, RECEIPT, "uk_config_process_receipt_incarnation", "u", VERSION_KEY
-                + ",target_binding_id,target_revision,cluster_id,pod_uid,container_id,boot_id");
-        ConstraintVO foreign = requireKey(definitions, RECEIPT, "fk_config_process_receipt_version", "f", VERSION_KEY);
-        require(SCHEMA.equals(foreign.targetSchema()) && CONFIG_VERSION.equals(foreign.targetTable())
-                && VERSION_KEY.equals(foreign.targetColumns()) && "r".equals(foreign.deleteAction()),
-                "fk_config_process_receipt_version");
-        requireChecks(definitions, BOOT, "ck_config_boot_binding_", "id_positive", "technical_tenant",
-                "version_nonnegative", "not_deleted", "identity_ascii", "namespace", "container_name");
-        requireChecks(definitions, RECEIPT, "ck_config_process_receipt_", "id_positive", "tenant_positive",
-                "version_nonnegative", "not_deleted", "revision_positive", "scope_shape", "identity_ascii",
-                "namespace", "container_name", "digests", "result", "actual_pair", "result_shape", "receive_time");
-        requireChecks(definitions, CONFIG_VERSION, "ck_config_version_manifest_", "shape", "required");
-        requireChecks(definitions, SI_VERSION, "ck_si_version_dependency_manifest_", "shape", "required");
+        if (includeBoot) {
+            requireKey(definitions, BOOT, "pk_config_boot_binding", "p", "id");
+            requireKey(definitions, BOOT, "uk_config_boot_binding_incarnation", "u", BOOT_KEY);
+            requireChecks(definitions, BOOT, "ck_config_boot_binding_", "id_positive", "technical_tenant",
+                    "version_nonnegative", "not_deleted", "identity_ascii", "namespace", "container_name");
+        }
+        if (includeSharded) {
+            requireKey(definitions, RECEIPT, "pk_config_process_receipt", "p", "id");
+            requireKey(definitions, RECEIPT, "uk_config_process_receipt_incarnation", "u", VERSION_KEY
+                    + ",target_binding_id,target_revision,cluster_id,pod_uid,container_id,boot_id");
+            ConstraintVO foreign = requireKey(definitions, RECEIPT, "fk_config_process_receipt_version", "f", VERSION_KEY);
+            require(SCHEMA.equals(foreign.targetSchema()) && CONFIG_VERSION.equals(foreign.targetTable())
+                    && VERSION_KEY.equals(foreign.targetColumns()) && "r".equals(foreign.deleteAction()),
+                    "fk_config_process_receipt_version");
+            requireChecks(definitions, RECEIPT, "ck_config_process_receipt_", "id_positive", "tenant_positive",
+                    "version_nonnegative", "not_deleted", "revision_positive", "scope_shape", "identity_ascii",
+                    "namespace", "container_name", "digests", "result", "actual_pair", "result_shape", "receive_time");
+            requireChecks(definitions, CONFIG_VERSION, "ck_config_version_manifest_", "shape", "required");
+            requireChecks(definitions, SI_VERSION, "ck_si_version_dependency_manifest_", "shape", "required");
+        }
     }
 
     private static ConstraintVO requireKey(Map<String, ConstraintVO> definitions, String table, String name,

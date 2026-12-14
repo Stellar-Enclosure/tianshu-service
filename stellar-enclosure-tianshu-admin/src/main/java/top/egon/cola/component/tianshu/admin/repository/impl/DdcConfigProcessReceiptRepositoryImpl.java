@@ -133,7 +133,8 @@ public class DdcConfigProcessReceiptRepositoryImpl extends EgonColaRepository<Dd
         for (int contention = 0; contention < 3; contention++) {
             var stored = mapper.selectExactForUpdate(incoming);
             if (stored == null) {
-                incoming.setId(identifierGenerator.nextId(incoming)).setCreateUserId(context.actor())
+                incoming.setId(identifierGenerator.nextId(incoming)).setOrgId(0L).setDeptId(0L)
+                        .setCreateUserId(context.actor())
                         .setCreateTime(arrival).setVersion(0L).setDeletedAt(null);
                 new ValidationUtils(validator).validate(incoming, EgonColaModelValidationGroups.Persisted.class);
                 int inserted = mapper.insertIfAbsent(incoming);
@@ -153,7 +154,9 @@ public class DdcConfigProcessReceiptRepositoryImpl extends EgonColaRepository<Dd
             Instant monotonicArrival = latest(arrival, stored.getCreateTime(), stored.getUpdateTime(), stored.getLastReceivedAt());
             incoming.setUpdateTime(monotonicArrival);
             incoming.setLastReceivedAt(monotonicArrival);
-            incoming.setId(stored.getId()).setVersion(stored.getVersion());
+            incoming.setId(stored.getId()).setVersion(stored.getVersion())
+                    .setOrgId(stored.getOrgId() == null ? 0L : stored.getOrgId())
+                    .setDeptId(stored.getDeptId() == null ? 0L : stored.getDeptId());
             int advanced = mapper.advance(incoming, stored.getVersion(), stored.getReportSeq());
             if (advanced == 1) return AcceptanceEnum.ADVANCED;
             if (advanced != 0) throw new IllegalStateException("CONFIG_RECEIPT_ADVANCE_COUNT_INVALID");
