@@ -25,6 +25,7 @@ import top.egon.cola.component.tianshu.admin.service.metadata.DdcNamespaceEnvApp
 import top.egon.cola.component.tianshu.admin.support.DdcAdminPageSupport;
 import top.egon.cola.component.yuheng.openapi.annotation.EgonApiCatalog;
 import top.egon.cola.component.yuheng.openapi.annotation.EgonGatewayPolicy;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScope;
 
 import java.util.List;
 
@@ -38,6 +39,7 @@ import java.util.List;
         entityDomainName = "Dynamic Config Center 管理实体域",
         interfaceGroupCode = "tianshu"
 )
+@TianquanDataScope(menu = "tianshu.page.bindings")
 public class DdcNamespaceEnvAppBindingController {
 
     private final DdcNamespaceEnvAppBindingService bindingService;
@@ -83,6 +85,7 @@ public class DdcNamespaceEnvAppBindingController {
     @PermissionResource(key = "tianshu.api.namespaceEnvAppBinding.create", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.namespaceEnvAppBinding.create")
     @RequiresPermissions(codes = DdcPermissionCodes.WRITE)
+    @TianquanDataScope(menu = "tianshu.page.bindings", mode = TianquanDataScope.Mode.WRITE)
     @PostMapping
     public ResultRecord<DdcNamespaceEnvAppBindingVO> create(
             @RequestBody DdcNamespaceEnvAppBindingRequest request) {
@@ -94,6 +97,7 @@ public class DdcNamespaceEnvAppBindingController {
     @PermissionResource(key = "tianshu.api.namespaceEnvAppBinding.update", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.namespaceEnvAppBinding.update")
     @RequiresPermissions(codes = DdcPermissionCodes.WRITE)
+    @TianquanDataScope(menu = "tianshu.page.bindings", mode = TianquanDataScope.Mode.WRITE)
     @PutMapping("/{id}")
     public ResultRecord<DdcNamespaceEnvAppBindingVO> update(
             @PathVariable("id") String id,
@@ -106,6 +110,7 @@ public class DdcNamespaceEnvAppBindingController {
     @PermissionResource(key = "tianshu.api.namespaceEnvAppBinding.delete", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.namespaceEnvAppBinding.delete")
     @RequiresPermissions(codes = DdcPermissionCodes.WRITE)
+    @TianquanDataScope(menu = "tianshu.page.bindings", mode = TianquanDataScope.Mode.WRITE)
     @DeleteMapping("/{id}")
     public ResultRecord<Void> delete(@PathVariable("id") String id) {
         bindingService.delete(id);

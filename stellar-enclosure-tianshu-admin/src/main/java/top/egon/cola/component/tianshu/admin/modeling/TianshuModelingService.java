@@ -6,6 +6,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Service;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScopeContext;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScopeSqlHelper;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScopeSqlHelper.SqlColumns;
 
 import java.math.BigDecimal;
 import java.sql.PreparedStatement;
@@ -38,7 +41,8 @@ public class TianshuModelingService {
     }
 
     private long resolveTargetTenantId(TianshuModelingActor actor, String scope) {
-        if ("PLATFORM".equalsIgnoreCase(str(scope))) {
+        String normalizedScope = str(scope);
+        if ("PLATFORM".equalsIgnoreCase(normalizedScope) || "BASELINE".equalsIgnoreCase(normalizedScope)) {
             actor.requireSuperAdmin();
             return PLATFORM_TENANT_ID;
         }
@@ -48,6 +52,33 @@ public class TianshuModelingService {
 
     private boolean isPlatformScope(long tid) {
         return tid == PLATFORM_TENANT_ID;
+    }
+
+    private void assertRowWriteAllowed(String tableName, long tid, long id, String notFoundMessage) {
+        if (isPlatformScope(tid)) {
+            return;
+        }
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT org_id, dept_id, create_user, create_user_id FROM " + tableName
+                        + " WHERE id = ? AND tenant_id = ? AND deleted = FALSE",
+                id, tid);
+        if (rows.isEmpty()) {
+            throw TianshuModelingException.notFound(notFoundMessage);
+        }
+        Map<String, Object> row = rows.getFirst();
+        TianquanDataScopeContext.assertWriteAllowed(
+                toLong(row.get("org_id")),
+                toLong(row.get("dept_id")),
+                toLong(row.get("create_user")),
+                str(row.get("create_user_id"))
+        );
+    }
+
+    private static String resolveCreateUserId(TianshuModelingActor actor) {
+        String fallback = (actor.username() != null && !actor.username().isBlank())
+                ? actor.username().trim()
+                : (actor.userId() != null ? String.valueOf(actor.userId()) : "");
+        return TianquanDataScopeSqlHelper.currentCreateUserId(fallback);
     }
 
     public void ensureTenantInitialized(long tenantId, Long operatorUserId) {
@@ -212,10 +243,17 @@ public class TianshuModelingService {
     // =========================================================================
     public List<Map<String, Object>> listCurrencies(TianshuModelingActor actor, String scope, String code, String name, String status) {
         long tid = resolveTargetTenantId(actor, scope);
-        List<Map<String, Object>> out = new ArrayList<>();
-        for (Map<String, Object> r : jdbc.queryForList(
+        StringBuilder sql = new StringBuilder(
                 "SELECT id, tenant_id, code, name, name_en, symbol, decimal_places, is_base, sort_order, status, note, source_template_id, is_preset, update_time "
-                        + "FROM ts_currency WHERE tenant_id = ? AND deleted = FALSE ORDER BY sort_order, code", tid)) {
+                        + "FROM ts_currency WHERE tenant_id = ? AND deleted = FALSE ");
+        List<Object> params = new ArrayList<>();
+        params.add(tid);
+        if (!isPlatformScope(tid)) {
+            TianquanDataScopeSqlHelper.appendReadPredicate(sql, params, SqlColumns.standard(""));
+        }
+        sql.append("ORDER BY sort_order, code");
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Map<String, Object> r : jdbc.queryForList(sql.toString(), params.toArray())) {
             if (!matches(r.get("code"), code) || !matches(r.get("name"), name) || !matchesExact(r.get("status"), status)) continue;
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", r.get("id"));
@@ -239,6 +277,12 @@ public class TianshuModelingService {
 
     public Map<String, Object> createCurrency(TianshuModelingActor actor, String scope, Map<String, Object> body) {
         long tid = resolveTargetTenantId(actor, scope);
+        long orgId = isPlatformScope(tid) ? 0L : TianquanDataScopeContext.currentOrgId();
+        long deptId = isPlatformScope(tid) ? 0L : TianquanDataScopeContext.currentDeptId();
+        String createUserId = isPlatformScope(tid) ? "" : resolveCreateUserId(actor);
+        if (!isPlatformScope(tid)) {
+            TianquanDataScopeContext.assertTargetWriteAllowed(orgId, deptId);
+        }
         String code = upperCode(body, "code", "币种编码不能为空");
         String name = requireText(body, "name", "币种名称不能为空");
         int decimals = toInt(body.get("decimalPlaces"), 2);
@@ -252,16 +296,17 @@ public class TianshuModelingService {
             jdbc.update("UPDATE ts_currency SET is_base = FALSE WHERE tenant_id = ? AND deleted = FALSE", tid);
         }
         long id = insertReturningId(
-                "INSERT INTO ts_currency (tenant_id, code, name, name_en, symbol, decimal_places, is_base, sort_order, status, note, is_preset, create_user, update_user) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO ts_currency (tenant_id, code, name, name_en, symbol, decimal_places, is_base, sort_order, status, note, is_preset, create_user, update_user, org_id, dept_id, create_user_id) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 tid, code, name, str(body.get("nameEn")), str(body.get("symbol")), decimals, isBase,
                 toInt(body.get("sortOrder"), 100), strOrDefault(body.get("status"), "ACTIVE"), str(body.get("note")),
-                isPlatformScope(tid), actor.userId(), actor.userId());
+                isPlatformScope(tid), actor.userId(), actor.userId(), orgId, deptId, createUserId);
         return Map.of("id", id, "code", code, "name", name);
     }
 
     public Map<String, Object> updateCurrency(TianshuModelingActor actor, String scope, long id, Map<String, Object> body) {
         long tid = resolveTargetTenantId(actor, scope);
+        assertRowWriteAllowed("ts_currency", tid, id, "币种记录不存在");
         String code = upperCode(body, "code", "币种编码不能为空");
         String name = requireText(body, "name", "币种名称不能为空");
         int decimals = toInt(body.get("decimalPlaces"), 2);
@@ -286,6 +331,7 @@ public class TianshuModelingService {
 
     public void deleteCurrency(TianshuModelingActor actor, String scope, long id) {
         long tid = resolveTargetTenantId(actor, scope);
+        assertRowWriteAllowed("ts_currency", tid, id, "币种记录不存在");
         int updated = jdbc.update(
                 "UPDATE ts_currency SET deleted = TRUE, update_user = ?, update_time = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ? AND deleted = FALSE",
                 actor.userId(), id, tid);
@@ -298,10 +344,17 @@ public class TianshuModelingService {
     public List<Map<String, Object>> listExchangeRates(TianshuModelingActor actor, String scope, String countryCode, boolean includeGlobal,
                                                        String rateType, String sourceCurrency, String targetCurrency, String status) {
         long tid = resolveTargetTenantId(actor, scope);
-        List<Map<String, Object>> out = new ArrayList<>();
-        for (Map<String, Object> r : jdbc.queryForList(
+        StringBuilder sql = new StringBuilder(
                 "SELECT id, tenant_id, country_code, rate_type, source_currency, target_currency, rate, effective_date, expire_date, status, note, source_template_id, is_preset, update_time "
-                        + "FROM ts_exchange_rate WHERE tenant_id = ? AND deleted = FALSE ORDER BY country_code, effective_date DESC, id DESC", tid)) {
+                        + "FROM ts_exchange_rate WHERE tenant_id = ? AND deleted = FALSE ");
+        List<Object> params = new ArrayList<>();
+        params.add(tid);
+        if (!isPlatformScope(tid)) {
+            TianquanDataScopeSqlHelper.appendReadPredicate(sql, params, SqlColumns.standard(""));
+        }
+        sql.append("ORDER BY country_code, effective_date DESC, id DESC");
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Map<String, Object> r : jdbc.queryForList(sql.toString(), params.toArray())) {
             if (!matchesCountry(r.get("country_code"), countryCode, includeGlobal)) continue;
             if (!matchesExact(r.get("rate_type"), rateType)
                     || !matchesExact(r.get("source_currency"), sourceCurrency)
@@ -329,6 +382,12 @@ public class TianshuModelingService {
 
     public Map<String, Object> createExchangeRate(TianshuModelingActor actor, String scope, Map<String, Object> body) {
         long tid = resolveTargetTenantId(actor, scope);
+        long orgId = isPlatformScope(tid) ? 0L : TianquanDataScopeContext.currentOrgId();
+        long deptId = isPlatformScope(tid) ? 0L : TianquanDataScopeContext.currentDeptId();
+        String createUserId = isPlatformScope(tid) ? "" : resolveCreateUserId(actor);
+        if (!isPlatformScope(tid)) {
+            TianquanDataScopeContext.assertTargetWriteAllowed(orgId, deptId);
+        }
         String countryCode = strOrDefault(body.get("countryCode"), "GLOBAL").toUpperCase(Locale.ROOT);
         String rateType = strOrDefault(body.get("rateType"), "ACCOUNTING").toUpperCase(Locale.ROOT);
         String src = upperCode(body, "sourceCurrency", "源币种不能为空");
@@ -338,16 +397,17 @@ public class TianshuModelingService {
         if (rate.compareTo(BigDecimal.ZERO) <= 0) throw TianshuModelingException.badRequest("汇率值必须大于 0");
         String effectiveDate = requireText(body, "effectiveDate", "生效日期不能为空");
         long id = insertReturningId(
-                "INSERT INTO ts_exchange_rate (tenant_id, country_code, rate_type, source_currency, target_currency, rate, effective_date, expire_date, status, note, is_preset, create_user, update_user) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO ts_exchange_rate (tenant_id, country_code, rate_type, source_currency, target_currency, rate, effective_date, expire_date, status, note, is_preset, create_user, update_user, org_id, dept_id, create_user_id) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 tid, countryCode, rateType, src, tgt, rate, effectiveDate, str(body.get("expireDate")),
                 strOrDefault(body.get("status"), "ACTIVE"), str(body.get("note")),
-                isPlatformScope(tid), actor.userId(), actor.userId());
+                isPlatformScope(tid), actor.userId(), actor.userId(), orgId, deptId, createUserId);
         return Map.of("id", id, "sourceCurrency", src, "targetCurrency", tgt);
     }
 
     public Map<String, Object> updateExchangeRate(TianshuModelingActor actor, String scope, long id, Map<String, Object> body) {
         long tid = resolveTargetTenantId(actor, scope);
+        assertRowWriteAllowed("ts_exchange_rate", tid, id, "汇率记录不存在");
         String countryCode = strOrDefault(body.get("countryCode"), "GLOBAL").toUpperCase(Locale.ROOT);
         String rateType = strOrDefault(body.get("rateType"), "ACCOUNTING").toUpperCase(Locale.ROOT);
         String src = upperCode(body, "sourceCurrency", "源币种不能为空");
@@ -368,6 +428,7 @@ public class TianshuModelingService {
 
     public void deleteExchangeRate(TianshuModelingActor actor, String scope, long id) {
         long tid = resolveTargetTenantId(actor, scope);
+        assertRowWriteAllowed("ts_exchange_rate", tid, id, "汇率记录不存在");
         int updated = jdbc.update(
                 "UPDATE ts_exchange_rate SET deleted = TRUE, update_user = ?, update_time = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ? AND deleted = FALSE",
                 actor.userId(), id, tid);
@@ -380,10 +441,17 @@ public class TianshuModelingService {
     public List<Map<String, Object>> listFunctionTypes(TianshuModelingActor actor, String scope, String countryCode, boolean includeGlobal,
                                                        String code, String name, String status) {
         long tid = resolveTargetTenantId(actor, scope);
-        List<Map<String, Object>> out = new ArrayList<>();
-        for (Map<String, Object> r : jdbc.queryForList(
+        StringBuilder sql = new StringBuilder(
                 "SELECT id, tenant_id, country_code, code, name, description, sort_order, status, source_template_id, is_preset, update_time "
-                        + "FROM ts_org_function_type WHERE tenant_id = ? AND deleted = FALSE ORDER BY sort_order, id", tid)) {
+                        + "FROM ts_org_function_type WHERE tenant_id = ? AND deleted = FALSE ");
+        List<Object> params = new ArrayList<>();
+        params.add(tid);
+        if (!isPlatformScope(tid)) {
+            TianquanDataScopeSqlHelper.appendReadPredicate(sql, params, SqlColumns.standard(""));
+        }
+        sql.append("ORDER BY sort_order, id");
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Map<String, Object> r : jdbc.queryForList(sql.toString(), params.toArray())) {
             if (!matchesCountry(r.get("country_code"), countryCode, includeGlobal)) continue;
             if (!matches(r.get("code"), code) || !matches(r.get("name"), name) || !matchesExact(r.get("status"), status)) continue;
             Map<String, Object> m = new LinkedHashMap<>();
@@ -405,6 +473,12 @@ public class TianshuModelingService {
 
     public Map<String, Object> createFunctionType(TianshuModelingActor actor, String scope, Map<String, Object> body) {
         long tid = resolveTargetTenantId(actor, scope);
+        long orgId = isPlatformScope(tid) ? 0L : TianquanDataScopeContext.currentOrgId();
+        long deptId = isPlatformScope(tid) ? 0L : TianquanDataScopeContext.currentDeptId();
+        String createUserId = isPlatformScope(tid) ? "" : resolveCreateUserId(actor);
+        if (!isPlatformScope(tid)) {
+            TianquanDataScopeContext.assertTargetWriteAllowed(orgId, deptId);
+        }
         String countryCode = strOrDefault(body.get("countryCode"), "GLOBAL").toUpperCase(Locale.ROOT);
         String code = upperCode(body, "code", "职能编码不能为空");
         String name = requireText(body, "name", "职能名称不能为空");
@@ -413,15 +487,17 @@ public class TianshuModelingService {
                 Integer.class, tid, countryCode, code);
         if (dup != null && dup > 0) throw TianshuModelingException.conflict("该国家/地区下职能编码已存在: " + code);
         long id = insertReturningId(
-                "INSERT INTO ts_org_function_type (tenant_id, country_code, code, name, description, sort_order, status, is_preset, create_user, update_user) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO ts_org_function_type (tenant_id, country_code, code, name, description, sort_order, status, is_preset, create_user, update_user, org_id, dept_id, create_user_id) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 tid, countryCode, code, name, str(body.get("description")), toInt(body.get("sortOrder"), 100),
-                strOrDefault(body.get("status"), "ACTIVE"), isPlatformScope(tid), actor.userId(), actor.userId());
+                strOrDefault(body.get("status"), "ACTIVE"), isPlatformScope(tid), actor.userId(), actor.userId(),
+                orgId, deptId, createUserId);
         return Map.of("id", id, "code", code, "name", name);
     }
 
     public Map<String, Object> updateFunctionType(TianshuModelingActor actor, String scope, long id, Map<String, Object> body) {
         long tid = resolveTargetTenantId(actor, scope);
+        assertRowWriteAllowed("ts_org_function_type", tid, id, "职能类型不存在");
         String countryCode = strOrDefault(body.get("countryCode"), "GLOBAL").toUpperCase(Locale.ROOT);
         String code = upperCode(body, "code", "职能编码不能为空");
         String name = requireText(body, "name", "职能名称不能为空");
@@ -440,6 +516,7 @@ public class TianshuModelingService {
 
     public void deleteFunctionType(TianshuModelingActor actor, String scope, long id) {
         long tid = resolveTargetTenantId(actor, scope);
+        assertRowWriteAllowed("ts_org_function_type", tid, id, "职能类型不存在");
         int updated = jdbc.update(
                 "UPDATE ts_org_function_type SET deleted = TRUE, update_user = ?, update_time = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ? AND deleted = FALSE",
                 actor.userId(), id, tid);
@@ -452,9 +529,16 @@ public class TianshuModelingService {
     public List<Map<String, Object>> listAdminRegions(TianshuModelingActor actor, String scope, String countryCode,
                                                       Integer levelNo, String code, String name, String status) {
         long tid = resolveTargetTenantId(actor, scope);
-        List<Map<String, Object>> allRows = jdbc.queryForList(
+        StringBuilder sql = new StringBuilder(
                 "SELECT id, tenant_id, country_code, parent_id, parent_code, code, name, name_en, level_no, postal_prefix, sort_order, status, source_template_id, is_preset, update_time "
-                        + "FROM ts_admin_region WHERE tenant_id = ? AND deleted = FALSE ORDER BY country_code, level_no, sort_order, id", tid);
+                        + "FROM ts_admin_region WHERE tenant_id = ? AND deleted = FALSE ");
+        List<Object> params = new ArrayList<>();
+        params.add(tid);
+        if (!isPlatformScope(tid)) {
+            TianquanDataScopeSqlHelper.appendReadPredicate(sql, params, SqlColumns.standard(""));
+        }
+        sql.append("ORDER BY country_code, level_no, sort_order, id");
+        List<Map<String, Object>> allRows = jdbc.queryForList(sql.toString(), params.toArray());
         Map<Long, String> idToName = new HashMap<>();
         for (Map<String, Object> r : allRows) {
             idToName.put(toLong(r.get("id")), str(r.get("name")));
@@ -493,6 +577,12 @@ public class TianshuModelingService {
 
     public Map<String, Object> createAdminRegion(TianshuModelingActor actor, String scope, Map<String, Object> body) {
         long tid = resolveTargetTenantId(actor, scope);
+        long orgId = isPlatformScope(tid) ? 0L : TianquanDataScopeContext.currentOrgId();
+        long deptId = isPlatformScope(tid) ? 0L : TianquanDataScopeContext.currentDeptId();
+        String createUserId = isPlatformScope(tid) ? "" : resolveCreateUserId(actor);
+        if (!isPlatformScope(tid)) {
+            TianquanDataScopeContext.assertTargetWriteAllowed(orgId, deptId);
+        }
         String code = upperCode(body, "code", "区划编码不能为空");
         String name = requireText(body, "name", "区划名称不能为空");
         Long parentId = toLong(body.get("parentId"));
@@ -515,16 +605,18 @@ public class TianshuModelingService {
                 Integer.class, tid, code);
         if (dup != null && dup > 0) throw TianshuModelingException.conflict("行政区划编码已存在: " + code);
         long id = insertReturningId(
-                "INSERT INTO ts_admin_region (tenant_id, country_code, parent_id, parent_code, code, name, name_en, level_no, postal_prefix, sort_order, status, is_preset, create_user, update_user) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO ts_admin_region (tenant_id, country_code, parent_id, parent_code, code, name, name_en, level_no, postal_prefix, sort_order, status, is_preset, create_user, update_user, org_id, dept_id, create_user_id) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 tid, countryCode, parentId, parentCode, code, name, str(body.get("nameEn")), levelNo,
                 str(body.get("postalPrefix")), toInt(body.get("sortOrder"), 100),
-                strOrDefault(body.get("status"), "ACTIVE"), isPlatformScope(tid), actor.userId(), actor.userId());
+                strOrDefault(body.get("status"), "ACTIVE"), isPlatformScope(tid), actor.userId(), actor.userId(),
+                orgId, deptId, createUserId);
         return Map.of("id", id, "code", code, "name", name, "levelNo", levelNo);
     }
 
     public Map<String, Object> updateAdminRegion(TianshuModelingActor actor, String scope, long id, Map<String, Object> body) {
         long tid = resolveTargetTenantId(actor, scope);
+        assertRowWriteAllowed("ts_admin_region", tid, id, "行政区划不存在");
         String code = upperCode(body, "code", "区划编码不能为空");
         String name = requireText(body, "name", "区划名称不能为空");
         Long parentId = toLong(body.get("parentId"));
@@ -559,6 +651,7 @@ public class TianshuModelingService {
 
     public void deleteAdminRegion(TianshuModelingActor actor, String scope, long id) {
         long tid = resolveTargetTenantId(actor, scope);
+        assertRowWriteAllowed("ts_admin_region", tid, id, "行政区划不存在");
         Integer children = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM ts_admin_region WHERE tenant_id = ? AND parent_id = ? AND deleted = FALSE",
                 Integer.class, tid, id);
@@ -575,10 +668,17 @@ public class TianshuModelingService {
     public List<Map<String, Object>> listTaxIdTypes(TianshuModelingActor actor, String scope, String countryCode, boolean includeGlobal,
                                                     String idCategory, String code, String name, String status) {
         long tid = resolveTargetTenantId(actor, scope);
-        List<Map<String, Object>> out = new ArrayList<>();
-        for (Map<String, Object> r : jdbc.queryForList(
+        StringBuilder sql = new StringBuilder(
                 "SELECT id, tenant_id, country_code, code, name, id_category, format_pattern, sample_value, description, sort_order, status, source_template_id, is_preset, update_time "
-                        + "FROM ts_tax_id_type WHERE tenant_id = ? AND deleted = FALSE ORDER BY country_code, sort_order, id", tid)) {
+                        + "FROM ts_tax_id_type WHERE tenant_id = ? AND deleted = FALSE ");
+        List<Object> params = new ArrayList<>();
+        params.add(tid);
+        if (!isPlatformScope(tid)) {
+            TianquanDataScopeSqlHelper.appendReadPredicate(sql, params, SqlColumns.standard(""));
+        }
+        sql.append("ORDER BY country_code, sort_order, id");
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Map<String, Object> r : jdbc.queryForList(sql.toString(), params.toArray())) {
             if (!matchesCountry(r.get("country_code"), countryCode, includeGlobal)) continue;
             if (!matchesExact(r.get("id_category"), idCategory)
                     || !matches(r.get("code"), code)
@@ -606,6 +706,12 @@ public class TianshuModelingService {
 
     public Map<String, Object> createTaxIdType(TianshuModelingActor actor, String scope, Map<String, Object> body) {
         long tid = resolveTargetTenantId(actor, scope);
+        long orgId = isPlatformScope(tid) ? 0L : TianquanDataScopeContext.currentOrgId();
+        long deptId = isPlatformScope(tid) ? 0L : TianquanDataScopeContext.currentDeptId();
+        String createUserId = isPlatformScope(tid) ? "" : resolveCreateUserId(actor);
+        if (!isPlatformScope(tid)) {
+            TianquanDataScopeContext.assertTargetWriteAllowed(orgId, deptId);
+        }
         String countryCode = upperCode(body, "countryCode", "适用国家/地区不能为空");
         String code = upperCode(body, "code", "标识编码不能为空");
         String name = requireText(body, "name", "标识名称不能为空");
@@ -614,17 +720,18 @@ public class TianshuModelingService {
                 Integer.class, tid, countryCode, code);
         if (dup != null && dup > 0) throw TianshuModelingException.conflict("该国家/地区下标识编码已存在: " + code);
         long id = insertReturningId(
-                "INSERT INTO ts_tax_id_type (tenant_id, country_code, code, name, id_category, format_pattern, sample_value, description, sort_order, status, is_preset, create_user, update_user) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO ts_tax_id_type (tenant_id, country_code, code, name, id_category, format_pattern, sample_value, description, sort_order, status, is_preset, create_user, update_user, org_id, dept_id, create_user_id) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 tid, countryCode, code, name, strOrDefault(body.get("idCategory"), "BOTH").toUpperCase(Locale.ROOT),
                 str(body.get("formatPattern")), str(body.get("sampleValue")), str(body.get("description")),
                 toInt(body.get("sortOrder"), 100), strOrDefault(body.get("status"), "ACTIVE"),
-                isPlatformScope(tid), actor.userId(), actor.userId());
+                isPlatformScope(tid), actor.userId(), actor.userId(), orgId, deptId, createUserId);
         return Map.of("id", id, "code", code, "name", name);
     }
 
     public Map<String, Object> updateTaxIdType(TianshuModelingActor actor, String scope, long id, Map<String, Object> body) {
         long tid = resolveTargetTenantId(actor, scope);
+        assertRowWriteAllowed("ts_tax_id_type", tid, id, "注册与纳税标识类型不存在");
         String countryCode = upperCode(body, "countryCode", "适用国家/地区不能为空");
         String code = upperCode(body, "code", "标识编码不能为空");
         String name = requireText(body, "name", "标识名称不能为空");
@@ -645,6 +752,7 @@ public class TianshuModelingService {
 
     public void deleteTaxIdType(TianshuModelingActor actor, String scope, long id) {
         long tid = resolveTargetTenantId(actor, scope);
+        assertRowWriteAllowed("ts_tax_id_type", tid, id, "注册与纳税标识类型不存在");
         int updated = jdbc.update(
                 "UPDATE ts_tax_id_type SET deleted = TRUE, update_user = ?, update_time = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ? AND deleted = FALSE",
                 actor.userId(), id, tid);
@@ -657,9 +765,16 @@ public class TianshuModelingService {
     public List<Map<String, Object>> listIndustries(TianshuModelingActor actor, String scope, String countryCode, boolean includeGlobal,
                                                     String standardName, Integer levelNo, String code, String name, String status) {
         long tid = resolveTargetTenantId(actor, scope);
-        List<Map<String, Object>> allRows = jdbc.queryForList(
+        StringBuilder sql = new StringBuilder(
                 "SELECT id, tenant_id, country_code, standard_name, parent_id, parent_code, code, name, name_en, level_no, sort_order, status, source_template_id, is_preset, update_time "
-                        + "FROM ts_industry WHERE tenant_id = ? AND deleted = FALSE ORDER BY country_code, sort_order, id", tid);
+                        + "FROM ts_industry WHERE tenant_id = ? AND deleted = FALSE ");
+        List<Object> params = new ArrayList<>();
+        params.add(tid);
+        if (!isPlatformScope(tid)) {
+            TianquanDataScopeSqlHelper.appendReadPredicate(sql, params, SqlColumns.standard(""));
+        }
+        sql.append("ORDER BY country_code, sort_order, id");
+        List<Map<String, Object>> allRows = jdbc.queryForList(sql.toString(), params.toArray());
         Map<Long, String> idToName = new HashMap<>();
         for (Map<String, Object> r : allRows) {
             idToName.put(toLong(r.get("id")), str(r.get("name")));
@@ -695,6 +810,12 @@ public class TianshuModelingService {
 
     public Map<String, Object> createIndustry(TianshuModelingActor actor, String scope, Map<String, Object> body) {
         long tid = resolveTargetTenantId(actor, scope);
+        long orgId = isPlatformScope(tid) ? 0L : TianquanDataScopeContext.currentOrgId();
+        long deptId = isPlatformScope(tid) ? 0L : TianquanDataScopeContext.currentDeptId();
+        String createUserId = isPlatformScope(tid) ? "" : resolveCreateUserId(actor);
+        if (!isPlatformScope(tid)) {
+            TianquanDataScopeContext.assertTargetWriteAllowed(orgId, deptId);
+        }
         String code = upperCode(body, "code", "行业编码不能为空");
         String name = requireText(body, "name", "行业名称不能为空");
         Long parentId = toLong(body.get("parentId"));
@@ -720,16 +841,17 @@ public class TianshuModelingService {
                 Integer.class, tid, code);
         if (dup != null && dup > 0) throw TianshuModelingException.conflict("行业编码已存在: " + code);
         long id = insertReturningId(
-                "INSERT INTO ts_industry (tenant_id, country_code, standard_name, parent_id, parent_code, code, name, name_en, level_no, sort_order, status, is_preset, create_user, update_user) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO ts_industry (tenant_id, country_code, standard_name, parent_id, parent_code, code, name, name_en, level_no, sort_order, status, is_preset, create_user, update_user, org_id, dept_id, create_user_id) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 tid, countryCode, standardName, parentId, parentCode, code, name, str(body.get("nameEn")), levelNo,
                 toInt(body.get("sortOrder"), 100), strOrDefault(body.get("status"), "ACTIVE"),
-                isPlatformScope(tid), actor.userId(), actor.userId());
+                isPlatformScope(tid), actor.userId(), actor.userId(), orgId, deptId, createUserId);
         return Map.of("id", id, "code", code, "name", name);
     }
 
     public Map<String, Object> updateIndustry(TianshuModelingActor actor, String scope, long id, Map<String, Object> body) {
         long tid = resolveTargetTenantId(actor, scope);
+        assertRowWriteAllowed("ts_industry", tid, id, "行业分类不存在");
         String code = upperCode(body, "code", "行业编码不能为空");
         String name = requireText(body, "name", "行业名称不能为空");
         Long parentId = toLong(body.get("parentId"));
@@ -767,6 +889,7 @@ public class TianshuModelingService {
 
     public void deleteIndustry(TianshuModelingActor actor, String scope, long id) {
         long tid = resolveTargetTenantId(actor, scope);
+        assertRowWriteAllowed("ts_industry", tid, id, "行业分类不存在");
         Integer children = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM ts_industry WHERE tenant_id = ? AND parent_id = ? AND deleted = FALSE",
                 Integer.class, tid, id);

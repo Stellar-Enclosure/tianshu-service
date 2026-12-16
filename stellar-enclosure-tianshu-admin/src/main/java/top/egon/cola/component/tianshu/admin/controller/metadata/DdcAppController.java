@@ -30,6 +30,7 @@ import top.egon.cola.component.tianshu.admin.model.vo.DdcPageResult;
 import top.egon.cola.component.tianshu.admin.service.metadata.DdcAppService;
 import top.egon.cola.component.yuheng.openapi.annotation.EgonApiCatalog;
 import top.egon.cola.component.yuheng.openapi.annotation.EgonGatewayPolicy;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScope;
 
 import java.util.List;
 
@@ -45,6 +46,7 @@ import java.util.List;
 )
 @RequiredArgsConstructor
 @Validated
+@TianquanDataScope(menu = "tianshu.page.apps")
 public class DdcAppController {
 
     @Qualifier("ddcAppService") private final DdcAppService appService;
@@ -97,6 +99,7 @@ public class DdcAppController {
     @PermissionResource(key = "tianshu.api.app.save", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.app.save")
     @RequiresPermissions(codes = DdcPermissionCodes.WRITE)
+    @TianquanDataScope(menu = "tianshu.page.apps", mode = TianquanDataScope.Mode.WRITE)
     @PostMapping
     public ResultRecord<DdcAppResult> save(
             @Validated(EgonColaModelValidationGroups.Insert.class) @RequestBody DdcAppBO request) {
@@ -108,6 +111,7 @@ public class DdcAppController {
     @PermissionResource(key = "tianshu.api.app.update", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.app.update")
     @RequiresPermissions(codes = DdcPermissionCodes.WRITE)
+    @TianquanDataScope(menu = "tianshu.page.apps", mode = TianquanDataScope.Mode.WRITE)
     @PutMapping("/{id}")
     public ResultRecord<DdcAppResult> update(
             @PathVariable("id") String id,
@@ -120,6 +124,7 @@ public class DdcAppController {
     @PermissionResource(key = "tianshu.api.app.delete", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.app.delete")
     @RequiresPermissions(codes = DdcPermissionCodes.WRITE)
+    @TianquanDataScope(menu = "tianshu.page.apps", mode = TianquanDataScope.Mode.WRITE)
     @DeleteMapping("/{id}")
     public ResultRecord<Void> delete(@PathVariable("id") String id) {
         appService.delete(id);
@@ -131,6 +136,7 @@ public class DdcAppController {
     @PermissionResource(key = "tianshu.api.app.setEnabled", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.app.setEnabled")
     @RequiresPermissions(codes = DdcPermissionCodes.WRITE)
+    @TianquanDataScope(menu = "tianshu.page.apps", mode = TianquanDataScope.Mode.WRITE)
     @PutMapping("/{id}/enabled")
     public ResultRecord<DdcAppResult> setEnabled(
             @PathVariable("id") String id,

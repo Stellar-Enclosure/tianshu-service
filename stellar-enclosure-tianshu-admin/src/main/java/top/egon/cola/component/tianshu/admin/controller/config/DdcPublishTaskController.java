@@ -26,6 +26,7 @@ import top.egon.cola.component.tianshu.admin.service.publish.DdcPublishService;
 import top.egon.cola.component.tianshu.admin.service.publish.DdcPublishTaskQueryService;
 import top.egon.cola.component.yuheng.openapi.annotation.EgonApiCatalog;
 import top.egon.cola.component.yuheng.openapi.annotation.EgonGatewayPolicy;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScope;
 
 import java.util.List;
 
@@ -39,6 +40,7 @@ import java.util.List;
         entityDomainName = "Dynamic Config Center 管理实体域",
         interfaceGroupCode = "tianshu"
 )
+@TianquanDataScope(menu = "tianxuan.page.config.publishes", fallbackMenus = {"tianshu.page.publishTasks"})
 public class DdcPublishTaskController {
 
     private final DdcPublishTaskRepository publishTaskRepository;
@@ -99,6 +101,11 @@ public class DdcPublishTaskController {
     @PermissionResource(key = "tianshu.api.publishTask.retry", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.publishTask.retry")
     @RequiresPermissions(codes = DdcPermissionCodes.PUBLISH)
+    @TianquanDataScope(
+            menu = "tianxuan.page.config.publishes",
+            fallbackMenus = {"tianshu.page.publishTasks"},
+            mode = TianquanDataScope.Mode.WRITE
+    )
     @PostMapping("/{changeId}/retry")
     public ResultRecord<DdcPublishResultVO> retry(
             @PathVariable("changeId") String changeId) {

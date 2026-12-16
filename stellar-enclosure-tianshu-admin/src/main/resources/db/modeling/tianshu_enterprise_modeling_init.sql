@@ -285,3 +285,30 @@ INSERT INTO ts_industry (id, tenant_id, country_code, standard_name, parent_id, 
 (83, 0, 'GLOBAL', 'ISIC Rev.4', NULL, '',  'ISIC-K',  '金融与保险 (ISIC K)',            'Financial and Insurance Activities',      1, 30, 'ACTIVE', TRUE),
 (84, 0, 'GLOBAL', 'ISIC Rev.4', NULL, '',  'ISIC-G',  '批发与零售贸易 (ISIC G)',        'Wholesale and Retail Trade',              1, 40, 'ACTIVE', TRUE)
 ON CONFLICT DO NOTHING;
+
+-- ============================================================================
+-- RBAC3 DataScope 组织/部门/创建人归属列（兼容 PostgreSQL 与 H2 PostgreSQL 模式）
+-- ============================================================================
+ALTER TABLE ts_currency ADD COLUMN IF NOT EXISTS org_id BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE ts_currency ADD COLUMN IF NOT EXISTS dept_id BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE ts_currency ADD COLUMN IF NOT EXISTS create_user_id VARCHAR(128) NOT NULL DEFAULT '';
+
+ALTER TABLE ts_exchange_rate ADD COLUMN IF NOT EXISTS org_id BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE ts_exchange_rate ADD COLUMN IF NOT EXISTS dept_id BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE ts_exchange_rate ADD COLUMN IF NOT EXISTS create_user_id VARCHAR(128) NOT NULL DEFAULT '';
+
+ALTER TABLE ts_org_function_type ADD COLUMN IF NOT EXISTS org_id BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE ts_org_function_type ADD COLUMN IF NOT EXISTS dept_id BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE ts_org_function_type ADD COLUMN IF NOT EXISTS create_user_id VARCHAR(128) NOT NULL DEFAULT '';
+
+ALTER TABLE ts_admin_region ADD COLUMN IF NOT EXISTS org_id BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE ts_admin_region ADD COLUMN IF NOT EXISTS dept_id BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE ts_admin_region ADD COLUMN IF NOT EXISTS create_user_id VARCHAR(128) NOT NULL DEFAULT '';
+
+ALTER TABLE ts_tax_id_type ADD COLUMN IF NOT EXISTS org_id BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE ts_tax_id_type ADD COLUMN IF NOT EXISTS dept_id BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE ts_tax_id_type ADD COLUMN IF NOT EXISTS create_user_id VARCHAR(128) NOT NULL DEFAULT '';
+
+ALTER TABLE ts_industry ADD COLUMN IF NOT EXISTS org_id BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE ts_industry ADD COLUMN IF NOT EXISTS dept_id BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE ts_industry ADD COLUMN IF NOT EXISTS create_user_id VARCHAR(128) NOT NULL DEFAULT '';

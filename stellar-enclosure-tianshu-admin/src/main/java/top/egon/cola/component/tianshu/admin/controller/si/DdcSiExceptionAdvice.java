@@ -17,6 +17,7 @@ import org.springframework.web.method.annotation.HandlerMethodValidationExceptio
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import top.egon.cola.component.common.core.exception.CommonException;
 import top.egon.cola.component.common.core.pojo.ResultRecord;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScopeAccessDeniedException;
 
 /** Scoped exception translator for SI REST endpoints preserving sanitized error codes. */
 @Slf4j
@@ -45,6 +46,12 @@ public class DdcSiExceptionAdvice {
         log.debug("Invalid Tianshu SI REST request type={}", exception.getClass().getSimpleName());
         return response(HttpStatus.BAD_REQUEST,
                 ResultRecord.failure(56400, "TIANSHU_SI_VALIDATION_ERROR", "Invalid SI governance request"));
+    }
+
+    @ExceptionHandler(TianquanDataScopeAccessDeniedException.class)
+    public ResponseEntity<ResultRecord<Void>> handleDataScopeDenied(TianquanDataScopeAccessDeniedException exception) {
+        return response(HttpStatus.FORBIDDEN,
+                ResultRecord.failure(HttpStatus.FORBIDDEN.value(), exception.getCode(), exception.getMessage()));
     }
 
     @ExceptionHandler(Exception.class)

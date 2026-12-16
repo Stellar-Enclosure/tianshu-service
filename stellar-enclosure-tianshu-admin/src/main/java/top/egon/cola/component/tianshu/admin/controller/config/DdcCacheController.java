@@ -20,6 +20,7 @@ import top.egon.cola.component.tianshu.admin.service.cache.DdcCacheService;
 import top.egon.cola.component.tianshu.admin.support.DdcAdminPageSupport;
 import top.egon.cola.component.yuheng.openapi.annotation.EgonApiCatalog;
 import top.egon.cola.component.yuheng.openapi.annotation.EgonGatewayPolicy;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScope;
 
 import java.util.List;
 
@@ -33,6 +34,7 @@ import java.util.List;
         entityDomainName = "Dynamic Config Center 管理实体域",
         interfaceGroupCode = "tianshu"
 )
+@TianquanDataScope(menu = "tianxuan.page.config.cache", fallbackMenus = {"tianshu.page.cache"})
 public class DdcCacheController {
 
     private final DdcCacheService cacheService;
@@ -46,6 +48,12 @@ public class DdcCacheController {
     @PermissionResource(key = "tianshu.api.cache.rebuild", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.cache.rebuild")
     @RequiresPermissions(codes = DdcPermissionCodes.CACHE)
+    @TianquanDataScope(
+            menu = "tianxuan.page.config.cache",
+            fallbackMenus = {"tianshu.page.cache"},
+            action = "tianxuan:cache:rebuild",
+            mode = TianquanDataScope.Mode.WRITE
+    )
     @PostMapping("/rebuild")
     public ResultRecord<Integer> rebuild(
             @RequestParam("bizCode") String bizCode,

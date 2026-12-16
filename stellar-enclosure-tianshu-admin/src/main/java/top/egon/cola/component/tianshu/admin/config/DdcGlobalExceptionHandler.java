@@ -3,6 +3,8 @@ package top.egon.cola.component.tianshu.admin.config;
 import lombok.extern.slf4j.Slf4j;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.TypeMismatchException;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.BindException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -12,6 +14,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import top.egon.cola.component.common.core.exception.CommonException;
 import top.egon.cola.component.common.core.pojo.ResultRecord;
 import top.egon.cola.component.tianshu.error.DdcErrorStatus;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScopeAccessDeniedException;
 
 @Slf4j
 @RestControllerAdvice(name = "ddcGlobalExceptionHandler")
@@ -41,6 +44,13 @@ public class DdcGlobalExceptionHandler {
     public ResultRecord<Void> handleInvalidRequest(Exception exception) {
         log.debug("Invalid Tianshu request", exception);
         return ResultRecord.failure(DdcErrorStatus.INVALID_REQUEST);
+    }
+
+    @ExceptionHandler(TianquanDataScopeAccessDeniedException.class)
+    public ResponseEntity<ResultRecord<Void>> handleDataScopeDenied(TianquanDataScopeAccessDeniedException exception) {
+        log.debug("Tianquan DataScope denied: code={}, message={}", exception.getCode(), exception.getMessage());
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(ResultRecord.failure(HttpStatus.FORBIDDEN.value(), exception.getCode(), exception.getMessage()));
     }
 
     @ExceptionHandler(Exception.class)

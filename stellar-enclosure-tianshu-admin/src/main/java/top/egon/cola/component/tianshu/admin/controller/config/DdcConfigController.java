@@ -42,6 +42,7 @@ import top.egon.cola.component.tianshu.admin.service.publish.DdcPublishService;
 import top.egon.cola.component.tianshu.admin.support.DdcAdminPageSupport;
 import top.egon.cola.component.yuheng.openapi.annotation.EgonApiCatalog;
 import top.egon.cola.component.yuheng.openapi.annotation.EgonGatewayPolicy;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScope;
 
 import java.util.List;
 
@@ -57,6 +58,7 @@ import java.util.List;
         entityDomainName = "Dynamic Config Center 管理实体域",
         interfaceGroupCode = "tianshu"
 )
+@TianquanDataScope(menu = "tianxuan.page.config.items", fallbackMenus = {"tianshu.page.configs"})
 public class DdcConfigController {
 
     @Qualifier("ddcConfigService") private final DdcConfigService configService;
@@ -99,6 +101,13 @@ public class DdcConfigController {
     @PermissionResource(key = "tianshu.api.config.create", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.config.create")
     @RequiresPermissions(codes = DdcPermissionCodes.WRITE)
+    @TianquanDataScope(
+            menu = "tianxuan.page.config.items",
+            fallbackMenus = {"tianshu.page.configs"},
+            action = "tianxuan:config:write",
+            fallbackActions = {"tianshu:config:edit"},
+            mode = TianquanDataScope.Mode.WRITE
+    )
     @PostMapping
     public ResultRecord<DdcConfigVO> create(@RequestBody DdcConfigCreateRequest request,
                                       @RequestParam(name = "operator", defaultValue = "system") String operator,
@@ -114,6 +123,13 @@ public class DdcConfigController {
     @PermissionResource(key = "tianshu.api.config.update", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.config.update")
     @RequiresPermissions(codes = DdcPermissionCodes.WRITE)
+    @TianquanDataScope(
+            menu = "tianxuan.page.config.items",
+            fallbackMenus = {"tianshu.page.configs"},
+            action = "tianxuan:config:write",
+            fallbackActions = {"tianshu:config:edit"},
+            mode = TianquanDataScope.Mode.WRITE
+    )
     @PutMapping("/{id}")
     public ResultRecord<DdcConfigVO> update(@PathVariable("id") String id,
                                       @RequestBody DdcConfigUpdateRequest request,
@@ -131,6 +147,13 @@ public class DdcConfigController {
     @PermissionResource(key = "tianshu.api.config.delete", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.config.delete")
     @RequiresPermissions(codes = DdcPermissionCodes.WRITE)
+    @TianquanDataScope(
+            menu = "tianxuan.page.config.items",
+            fallbackMenus = {"tianshu.page.configs"},
+            action = "tianxuan:config:write",
+            fallbackActions = {"tianshu:config:edit"},
+            mode = TianquanDataScope.Mode.WRITE
+    )
     @DeleteMapping("/{id}")
     public ResultRecord<DdcConfigVO> delete(@PathVariable("id") String id,
                                       @RequestParam(name = "operator", defaultValue = "system") String operator,
@@ -148,6 +171,13 @@ public class DdcConfigController {
     @PermissionResource(key = "tianshu.api.config.publish", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.config.publish")
     @RequiresPermissions(codes = DdcPermissionCodes.PUBLISH)
+    @TianquanDataScope(
+            menu = "tianxuan.page.config.items",
+            fallbackMenus = {"tianshu.page.configs"},
+            action = "tianxuan:config:publish",
+            fallbackActions = {"tianshu:config:publish"},
+            mode = TianquanDataScope.Mode.WRITE
+    )
     @PostMapping("/{id}/publish")
     public ResultRecord<DdcPublishResultVO> publish(@PathVariable("id") String id,
                                               @RequestBody DdcPublishRequest request,
@@ -186,6 +216,13 @@ public class DdcConfigController {
     @PermissionResource(key = "tianshu.api.config.rollback", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.config.rollback")
     @RequiresPermissions(codes = DdcPermissionCodes.WRITE)
+    @TianquanDataScope(
+            menu = "tianxuan.page.config.items",
+            fallbackMenus = {"tianshu.page.configs"},
+            action = "tianxuan:config:write",
+            fallbackActions = {"tianshu:config:edit"},
+            mode = TianquanDataScope.Mode.WRITE
+    )
     @PostMapping("/{id}/rollback")
     public ResultRecord<DdcConfigVO> rollback(@PathVariable("id") String id,
                                         @RequestBody DdcConfigRollbackRequest request,

@@ -7,6 +7,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -18,10 +19,14 @@ import top.egon.cola.component.tianshu.admin.modeling.TianshuModelingActor;
 import top.egon.cola.component.tianshu.admin.modeling.TianshuModelingActorResolver;
 import top.egon.cola.component.tianshu.admin.modeling.TianshuModelingException;
 import top.egon.cola.component.tianshu.admin.permission.DdcPermissionCodes;
+import top.egon.cola.platform.tianquan.auth.starter.TianquanAuthProperties;
 import top.egon.cola.platform.tianquan.auth.starter.TianquanClientCredentialsClient;
 import top.egon.cola.platform.tianquan.auth.starter.TianquanJwtVerificationException;
 import top.egon.cola.platform.tianquan.auth.starter.TianquanJwtVerifier;
 import top.egon.cola.platform.tianquan.auth.starter.TianquanVerifiedJwtVO;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScopeContext;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScopeProvider;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanMeDataScopeVO;
 import top.egon.cola.platform.tianquan.jianshen.contract.authorization.ActiveRoleDescriptor;
 import top.egon.cola.platform.tianquan.jianshen.contract.authorization.RuntimePolicyBinding;
 import top.egon.cola.platform.tianquan.jianshen.contract.authorization.SystemAuthorizationSnapshot;
@@ -95,24 +100,67 @@ public class TianshuTianquanSessionBridgeFilter extends OncePerRequestFilter {
             "SCOPE_TIANSHU_ALL"
     );
 
+    private static final String DATA_SCOPE_APP_CODES = "tianshu,tianxuan";
+
     private final TianshuModelingActorResolver actorResolver;
     private final RegistryMetadata registryMetadata;
     private final TianquanJwtVerifier jwtVerifier;
+    private final ObjectProvider<TianquanDataScopeProvider> dataScopeProviderObjectProvider;
+    private final TianquanDataScopeProvider directDataScopeProvider;
+    private final ObjectProvider<TianquanAuthProperties> authPropertiesObjectProvider;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public TianshuTianquanSessionBridgeFilter(
             TianshuModelingActorResolver actorResolver,
             PermissionPolicyRegistry policyRegistry) {
-        this(actorResolver, policyRegistry, null);
+        this(actorResolver, policyRegistry, null, null, null, null);
     }
 
     public TianshuTianquanSessionBridgeFilter(
             TianshuModelingActorResolver actorResolver,
             PermissionPolicyRegistry policyRegistry,
             TianquanJwtVerifier jwtVerifier) {
+        this(actorResolver, policyRegistry, jwtVerifier, null, null, null);
+    }
+
+    public TianshuTianquanSessionBridgeFilter(
+            TianshuModelingActorResolver actorResolver,
+            PermissionPolicyRegistry policyRegistry,
+            TianquanJwtVerifier jwtVerifier,
+            ObjectProvider<TianquanDataScopeProvider> dataScopeProvider) {
+        this(actorResolver, policyRegistry, jwtVerifier, dataScopeProvider, null, null);
+    }
+
+    public TianshuTianquanSessionBridgeFilter(
+            TianshuModelingActorResolver actorResolver,
+            PermissionPolicyRegistry policyRegistry,
+            TianquanJwtVerifier jwtVerifier,
+            ObjectProvider<TianquanDataScopeProvider> dataScopeProvider,
+            ObjectProvider<TianquanAuthProperties> authPropertiesProvider) {
+        this(actorResolver, policyRegistry, jwtVerifier, dataScopeProvider, null, authPropertiesProvider);
+    }
+
+    public TianshuTianquanSessionBridgeFilter(
+            TianshuModelingActorResolver actorResolver,
+            PermissionPolicyRegistry policyRegistry,
+            TianquanJwtVerifier jwtVerifier,
+            TianquanDataScopeProvider directDataScopeProvider) {
+        this(actorResolver, policyRegistry, jwtVerifier, null, directDataScopeProvider, null);
+    }
+
+    private TianshuTianquanSessionBridgeFilter(
+            TianshuModelingActorResolver actorResolver,
+            PermissionPolicyRegistry policyRegistry,
+            TianquanJwtVerifier jwtVerifier,
+            ObjectProvider<TianquanDataScopeProvider> dataScopeProviderObjectProvider,
+            TianquanDataScopeProvider directDataScopeProvider,
+            ObjectProvider<TianquanAuthProperties> authPropertiesObjectProvider) {
         this.actorResolver = actorResolver;
         this.registryMetadata = RegistryMetadata.extract(policyRegistry);
         this.jwtVerifier = jwtVerifier;
+        this.dataScopeProviderObjectProvider = dataScopeProviderObjectProvider;
+        this.directDataScopeProvider = directDataScopeProvider;
+        this.authPropertiesObjectProvider = authPropertiesObjectProvider;
     }
 
     @Override
@@ -145,20 +193,24 @@ public class TianshuTianquanSessionBridgeFilter extends OncePerRequestFilter {
             HttpServletResponse response,
             FilterChain filterChain) throws ServletException, IOException {
         String rawBearer = request.getHeader(HttpHeaders.AUTHORIZATION).substring(7).trim();
-        TianshuModelingActor actor;
+        VerifiedBridgeActor verifiedActor;
         try {
             if (jwtVerifier != null && jwtVerifier.isTianquanJwt(rawBearer)) {
-                actor = verifyTianquanJwtLocally(rawBearer, request);
+                verifiedActor = verifyTianquanJwtLocally(rawBearer, request);
             } else {
-                actor = actorResolver.requireActor(request);
+                TianshuModelingActor resolved = actorResolver.requireActor(request);
+                TianquanMeDataScopeVO dataScope = loadUserDataScope(rawBearer);
+                verifiedActor = new VerifiedBridgeActor(resolved, dataScope);
             }
         } catch (TianshuModelingException ex) {
             writeError(response, ex.getStatus().value(), ex.getMessage());
             return;
         }
+        TianshuModelingActor actor = verifiedActor.actor();
+        TianquanMeDataScopeVO meDataScope = verifiedActor.dataScope();
 
-        if (!actor.hasApp("tianshu")) {
-            writeError(response, 403, "当前租户未开通天枢应用权限");
+        if (!actor.hasApp("tianshu") && !actor.hasApp("tianxuan")) {
+            writeError(response, 403, "当前租户未开通天枢或天璇应用权限");
             return;
         }
 
@@ -229,7 +281,8 @@ public class TianshuTianquanSessionBridgeFilter extends OncePerRequestFilter {
         HttpServletRequest sanitized = new AuthorizationStrippedRequestWrapper(request);
         top.egon.cola.platform.tianquan.shoubing.starter.security.VerifiedUserTokenCarrier.set(sanitized, rawBearer);
         ACTIVE_BRIDGED_SNAPSHOTS.put(tokenId, snapshot);
-        try {
+        try (TianquanDataScopeContext.ScopeToken ignored =
+                     meDataScope != null ? TianquanDataScopeContext.openActor(meDataScope) : null) {
             filterChain.doFilter(sanitized, response);
         } finally {
             ACTIVE_BRIDGED_SNAPSHOTS.remove(tokenId);
@@ -237,7 +290,7 @@ public class TianshuTianquanSessionBridgeFilter extends OncePerRequestFilter {
         }
     }
 
-    private TianshuModelingActor verifyTianquanJwtLocally(String rawToken, HttpServletRequest request) {
+    private VerifiedBridgeActor verifyTianquanJwtLocally(String rawToken, HttpServletRequest request) {
         final TianquanVerifiedJwtVO verified;
         try {
             verified = jwtVerifier.verifyAccessToken(rawToken);
@@ -250,7 +303,7 @@ public class TianshuTianquanSessionBridgeFilter extends OncePerRequestFilter {
                     && !headerTenantId.trim().equals(String.valueOf(verified.tenantId()))) {
                 throw TianshuModelingException.forbidden("请求头租户与当前登录令牌租户不匹配");
             }
-            return new TianshuModelingActor(
+            TianshuModelingActor actor = new TianshuModelingActor(
                     verified.tenantId(),
                     verified.tenantCode() == null ? "" : verified.tenantCode(),
                     verified.superAdmin(),
@@ -258,6 +311,7 @@ public class TianshuTianquanSessionBridgeFilter extends OncePerRequestFilter {
                     verified.username() == null ? "" : verified.username(),
                     Set.of("tianshu")
             );
+            return new VerifiedBridgeActor(actor, loadUserDataScope(rawToken));
         }
         if (verified.kind() == TianquanVerifiedJwtVO.TokenKind.SERVICE_ACCESS) {
             if (!verified.audience().contains("tianshu") && !verified.audience().contains("stellar-internal")) {
@@ -280,16 +334,46 @@ public class TianshuTianquanSessionBridgeFilter extends OncePerRequestFilter {
                 } catch (NumberFormatException ignored) {
                 }
             }
-            return new TianshuModelingActor(
+            String cleanTenantCode = tenantCode == null ? "" : tenantCode.trim();
+            TianshuModelingActor actor = new TianshuModelingActor(
                     tenantId,
-                    tenantCode == null ? "" : tenantCode.trim(),
+                    cleanTenantCode,
                     true,
                     actingUserId,
                     "client:" + verified.clientId(),
                     Set.of("tianshu")
             );
+            TianquanMeDataScopeVO serviceScope =
+                    TianquanMeDataScopeVO.serviceAll(tenantId, cleanTenantCode, verified.clientId());
+            return new VerifiedBridgeActor(actor, serviceScope);
         }
         throw TianshuModelingException.unauthorized("不支持的天权令牌类型");
+    }
+
+    private TianquanMeDataScopeVO loadUserDataScope(String rawBearer) {
+        TianquanDataScopeProvider provider = directDataScopeProvider != null
+                ? directDataScopeProvider
+                : (dataScopeProviderObjectProvider != null ? dataScopeProviderObjectProvider.getIfAvailable() : null);
+        if (provider == null) {
+            return null;
+        }
+        try {
+            return provider.load(rawBearer, DATA_SCOPE_APP_CODES).orElse(null);
+        } catch (RuntimeException ex) {
+            TianquanAuthProperties props = authPropertiesObjectProvider != null
+                    ? authPropertiesObjectProvider.getIfAvailable()
+                    : null;
+            boolean failClosed = props == null || props.getDataScope().isFailClosed();
+            if (failClosed) {
+                log.warn("Failed to load Tianquan DataScope snapshot (failClosed=true): {}", ex.getMessage());
+                throw TianshuModelingException.forbidden("无法获取天权数据权限快照");
+            }
+            log.warn("Failed to load Tianquan DataScope snapshot (failClosed=false): {}", ex.getMessage());
+            return null;
+        }
+    }
+
+    private record VerifiedBridgeActor(TianshuModelingActor actor, TianquanMeDataScopeVO dataScope) {
     }
 
     private void writeError(HttpServletResponse response, int status, String message) throws IOException {

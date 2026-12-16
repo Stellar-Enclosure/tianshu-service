@@ -24,6 +24,7 @@ import top.egon.cola.component.tianshu.admin.model.vo.DdcInstanceWorkloadVO;
 import top.egon.cola.component.tianshu.admin.service.lease.DdcInstanceAdminService;
 import top.egon.cola.component.yuheng.openapi.annotation.EgonApiCatalog;
 import top.egon.cola.component.yuheng.openapi.annotation.EgonGatewayPolicy;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScope;
 
 import java.util.List;
 
@@ -38,6 +39,7 @@ import java.util.List;
         entityDomainName = "Dynamic Config Center 管理实体域",
         interfaceGroupCode = "tianshu"
 )
+@TianquanDataScope(menu = "tianxuan.page.config.instances", fallbackMenus = {"tianshu.page.instances"})
 public class DdcInstanceController {
 
     @Qualifier("ddcInstanceAdminService")

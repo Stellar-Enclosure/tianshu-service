@@ -13,6 +13,32 @@ egon:
         tenant-id:
           mdc-key: tenantId
           ignored-tables: [egon_cola_outbox_message, ddl_history]
+        data-scope:
+          enabled: true
+          require-context: false
+          ignored-tables:
+            - ddc_list_definition
+            - ddc_list_template
+            - ddc_list_template_column
+            - ddc_list_selection
+            - ddc_metadata_bootstrap_receipt
+            - ddc_i18n_page
+            - ddc_metadata_scope
+            - ddc_source_import_grant
+            - ddc_i18n_source_version
+            - ddc_resource_metadata_projection
+            - ddc_i18n_source_message
+            - ddc_i18n_import_receipt
+            - ddc_catalog_activation_projection
+            - ddc_catalog_activation_producer
+            - ddc_i18n_published_override
+            - ddc_config_boot_binding
+            - ddc_config_boot_binding_t0
+            - ddc_tenant_ingress_binding
+            - ddc_tenant_ingress_snapshot
+            - ddc_tenant_ingress_intent
+            - ddc_tenant_ingress_desired
+            - ddc_tenant_ingress_step
         ddl:
           enabled: false
         lifecycle:

@@ -30,6 +30,7 @@ import top.egon.cola.component.tianshu.admin.model.vo.DdcPageResult;
 import top.egon.cola.component.tianshu.admin.service.metadata.DdcBizService;
 import top.egon.cola.component.yuheng.openapi.annotation.EgonApiCatalog;
 import top.egon.cola.component.yuheng.openapi.annotation.EgonGatewayPolicy;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScope;
 
 import java.util.List;
 
@@ -40,6 +41,7 @@ import java.util.List;
         entityDomainName = "Dynamic Config Center 管理实体域", interfaceGroupCode = "tianshu")
 @RequiredArgsConstructor
 @Validated
+@TianquanDataScope(menu = "tianshu.page.bizs")
 public class DdcBizController {
     @Qualifier("ddcBizService") private final DdcBizService bizService;
     @Qualifier("ddcBizResultConverterImpl") private final DdcBizResultConverter resultConverter;
@@ -79,6 +81,7 @@ public class DdcBizController {
     @PermissionResource(key = "tianshu.api.biz.save", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.biz.save")
     @RequiresPermissions(codes = DdcPermissionCodes.WRITE)
+    @TianquanDataScope(menu = "tianshu.page.bizs", mode = TianquanDataScope.Mode.WRITE)
     @PostMapping
     public ResultRecord<DdcBizResult> save(@Validated(EgonColaModelValidationGroups.Insert.class) @RequestBody DdcBizBO request) {
         return ResultRecord.success(resultConverter.toTarget(bizService.save(request)));
@@ -88,6 +91,7 @@ public class DdcBizController {
     @PermissionResource(key = "tianshu.api.biz.update", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.biz.update")
     @RequiresPermissions(codes = DdcPermissionCodes.WRITE)
+    @TianquanDataScope(menu = "tianshu.page.bizs", mode = TianquanDataScope.Mode.WRITE)
     @PutMapping("/{code}")
     public ResultRecord<DdcBizResult> update(@PathVariable("code") String code,
             @Validated(EgonColaModelValidationGroups.Update.class) @RequestBody DdcBizBO request) {
@@ -98,6 +102,7 @@ public class DdcBizController {
     @PermissionResource(key = "tianshu.api.biz.delete", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.biz.delete")
     @RequiresPermissions(codes = DdcPermissionCodes.WRITE)
+    @TianquanDataScope(menu = "tianshu.page.bizs", mode = TianquanDataScope.Mode.WRITE)
     @DeleteMapping("/{code}")
     public ResultRecord<Void> delete(@PathVariable("code") String code) {
         bizService.delete(code);
@@ -108,6 +113,7 @@ public class DdcBizController {
     @PermissionResource(key = "tianshu.api.biz.setEnabled", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.biz.setEnabled")
     @RequiresPermissions(codes = DdcPermissionCodes.WRITE)
+    @TianquanDataScope(menu = "tianshu.page.bizs", mode = TianquanDataScope.Mode.WRITE)
     @PutMapping("/{code}/enabled")
     public ResultRecord<DdcBizResult> setEnabled(@PathVariable("code") String code,
             @RequestParam("enabled") boolean enabled) {

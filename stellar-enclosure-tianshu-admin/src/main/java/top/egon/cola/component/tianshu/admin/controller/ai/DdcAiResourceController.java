@@ -73,6 +73,7 @@ import top.egon.cola.component.tianshu.admin.support.DdcAdminPageSupport;
 import top.egon.cola.component.tianshu.model.ai.DdcAiKindEnum;
 import top.egon.cola.component.yuheng.openapi.annotation.EgonApiCatalog;
 import top.egon.cola.component.yuheng.openapi.annotation.EgonGatewayPolicy;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScope;
 
 import java.net.URI;
 
@@ -88,6 +89,7 @@ import java.net.URI;
 )
 @RequiredArgsConstructor
 @Validated
+@TianquanDataScope(menu = "tianshu.page.prompts", fallbackMenus = {"tianshu.page.skills"})
 public class DdcAiResourceController {
 
     private static final String TENANT_HEADER = "X-Egon-Tianshu-Tenant";
@@ -199,6 +201,7 @@ public class DdcAiResourceController {
     @PermissionResource(key = "tianshu.api.aiResource.create", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.aiResource.create")
     @RequiresPermissions(codes = DdcPermissionCodes.AI_WRITE)
+    @TianquanDataScope(menu = "tianshu.page.prompts", fallbackMenus = {"tianshu.page.skills"}, mode = TianquanDataScope.Mode.WRITE)
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ResultRecord<DdcAiResourceResult>> create(
             @Valid @RequestBody DdcAiCreateCommand command) {
@@ -256,6 +259,7 @@ public class DdcAiResourceController {
     @PermissionResource(key = "tianshu.api.aiResource.replaceDraft", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.aiResource.replaceDraft")
     @RequiresPermissions(codes = DdcPermissionCodes.AI_WRITE)
+    @TianquanDataScope(menu = "tianshu.page.prompts", fallbackMenus = {"tianshu.page.skills"}, mode = TianquanDataScope.Mode.WRITE)
     @PutMapping(path = "/{id}/draft", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ResultRecord<DdcAiResourceResult>> replaceDraft(
             @Parameter(description = "Resource ID, positive decimal string", required = true,
@@ -287,6 +291,7 @@ public class DdcAiResourceController {
     @PermissionResource(key = "tianshu.api.aiResource.delete", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.aiResource.delete")
     @RequiresPermissions(codes = DdcPermissionCodes.AI_WRITE)
+    @TianquanDataScope(menu = "tianshu.page.prompts", fallbackMenus = {"tianshu.page.skills"}, mode = TianquanDataScope.Mode.WRITE)
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(
             @Parameter(description = "Resource ID, positive decimal string", required = true,
@@ -388,6 +393,7 @@ public class DdcAiResourceController {
     @PermissionResource(key = "tianshu.api.aiResource.publish", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.aiResource.publish")
     @RequiresPermissions(codes = DdcPermissionCodes.AI_PUBLISH)
+    @TianquanDataScope(menu = "tianshu.page.prompts", fallbackMenus = {"tianshu.page.skills"}, mode = TianquanDataScope.Mode.WRITE)
     @PostMapping(path = "/{id}/publications", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ResultRecord<DdcAiPublicationResult>> publish(
             @Parameter(description = "Resource ID, positive decimal string", required = true,
@@ -423,6 +429,7 @@ public class DdcAiResourceController {
     @PermissionResource(key = "tianshu.api.aiResource.rollback", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.aiResource.rollback")
     @RequiresPermissions(codes = DdcPermissionCodes.AI_PUBLISH)
+    @TianquanDataScope(menu = "tianshu.page.prompts", fallbackMenus = {"tianshu.page.skills"}, mode = TianquanDataScope.Mode.WRITE)
     @PostMapping(path = "/{id}/rollbacks", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ResultRecord<DdcAiPublicationResult>> rollback(
             @Parameter(description = "Resource ID, positive decimal string", required = true,
@@ -460,6 +467,7 @@ public class DdcAiResourceController {
     @PermissionResource(key = "tianshu.api.aiResource.promote", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.aiResource.promote")
     @RequiresPermissions(codes = DdcPermissionCodes.AI_PUBLISH)
+    @TianquanDataScope(menu = "tianshu.page.prompts", fallbackMenus = {"tianshu.page.skills"}, mode = TianquanDataScope.Mode.WRITE)
     @PostMapping(path = "/{id}/promotions", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ResultRecord<DdcAiPublicationResult>> promote(
             @Parameter(description = "Source resource ID, positive decimal string", required = true,
@@ -557,6 +565,7 @@ public class DdcAiResourceController {
     @PermissionResource(key = "tianshu.api.aiResource.replaceOptimizationPolicy", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.aiResource.replaceOptimizationPolicy")
     @RequiresPermissions(codes = DdcPermissionCodes.AI_PUBLISH)
+    @TianquanDataScope(menu = "tianshu.page.prompts", fallbackMenus = {"tianshu.page.skills"}, mode = TianquanDataScope.Mode.WRITE)
     @PutMapping(path = "/{id}/optimization-policy", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ResultRecord<DdcAiOptimizationPolicyResult>> replaceOptimizationPolicy(
             @Parameter(description = "Resource ID, positive decimal string", required = true,
@@ -592,6 +601,7 @@ public class DdcAiResourceController {
     @PermissionResource(key = "tianshu.api.aiResource.triggerOptimizationRun", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.aiResource.triggerOptimizationRun")
     @RequiresPermissions(codes = DdcPermissionCodes.AI_PUBLISH)
+    @TianquanDataScope(menu = "tianshu.page.prompts", fallbackMenus = {"tianshu.page.skills"}, mode = TianquanDataScope.Mode.WRITE)
     @PostMapping(path = "/{id}/optimization-runs", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ResultRecord<DdcAiOptimizationRunResult>> triggerOptimizationRun(
             @Parameter(description = "Resource ID, positive decimal string", required = true,

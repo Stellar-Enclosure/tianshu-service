@@ -31,6 +31,7 @@ import top.egon.cola.component.tianshu.admin.service.metadata.DdcNamespaceServic
 import top.egon.cola.component.tianshu.admin.service.list.DdcNamespaceDataScopeGuard;
 import top.egon.cola.component.yuheng.openapi.annotation.EgonApiCatalog;
 import top.egon.cola.component.yuheng.openapi.annotation.EgonGatewayPolicy;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScope;
 
 import java.util.List;
 
@@ -46,6 +47,7 @@ import java.util.List;
 )
 @RequiredArgsConstructor
 @Validated
+@TianquanDataScope(menu = "tianshu.page.namespaces")
 public class DdcNamespaceController {
 
     @Qualifier("ddcNamespaceService") private final DdcNamespaceService namespaceService;
@@ -86,6 +88,7 @@ public class DdcNamespaceController {
     @PermissionResource(key = "tianshu.api.namespace.save", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.namespace.save")
     @RequiresPermissions(codes = DdcPermissionCodes.WRITE)
+    @TianquanDataScope(menu = "tianshu.page.namespaces", mode = TianquanDataScope.Mode.WRITE)
     @PostMapping
     public ResultRecord<DdcNamespaceResult> save(
             @Validated(EgonColaModelValidationGroups.Insert.class) @RequestBody DdcNamespaceBO request) {
@@ -97,6 +100,7 @@ public class DdcNamespaceController {
     @PermissionResource(key = "tianshu.api.namespace.update", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.namespace.update")
     @RequiresPermissions(codes = DdcPermissionCodes.WRITE)
+    @TianquanDataScope(menu = "tianshu.page.namespaces", mode = TianquanDataScope.Mode.WRITE)
     @PutMapping("/{id}")
     public ResultRecord<DdcNamespaceResult> update(
             @PathVariable("id") String id,
@@ -109,6 +113,7 @@ public class DdcNamespaceController {
     @PermissionResource(key = "tianshu.api.namespace.delete", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.namespace.delete")
     @RequiresPermissions(codes = DdcPermissionCodes.WRITE)
+    @TianquanDataScope(menu = "tianshu.page.namespaces", mode = TianquanDataScope.Mode.WRITE)
     @DeleteMapping("/{id}")
     public ResultRecord<Void> delete(@PathVariable("id") String id) {
         namespaceService.delete(id);
@@ -120,6 +125,7 @@ public class DdcNamespaceController {
     @PermissionResource(key = "tianshu.api.namespace.setEnabled", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.namespace.setEnabled")
     @RequiresPermissions(codes = DdcPermissionCodes.WRITE)
+    @TianquanDataScope(menu = "tianshu.page.namespaces", mode = TianquanDataScope.Mode.WRITE)
     @PutMapping("/{id}/enabled")
     public ResultRecord<DdcNamespaceResult> setEnabled(
             @PathVariable("id") String id,

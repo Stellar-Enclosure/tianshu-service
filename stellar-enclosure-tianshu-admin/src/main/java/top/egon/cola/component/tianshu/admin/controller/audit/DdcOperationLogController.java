@@ -54,6 +54,7 @@ import top.egon.cola.component.tianshu.admin.service.audit.DdcOperationLogQueryS
 import top.egon.cola.component.tianshu.error.DdcErrorStatus;
 import top.egon.cola.component.yuheng.openapi.annotation.EgonApiCatalog;
 import top.egon.cola.component.yuheng.openapi.annotation.EgonGatewayPolicy;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScope;
 import top.egon.cola.platform.tianquan.jianshen.contract.permission.ResourceType;
 import top.egon.cola.platform.tianquan.jianshen.contract.permission.annotation.PermissionResource;
 import top.egon.cola.platform.tianquan.jianshen.contract.permission.annotation.RequiresPermissions;
@@ -88,6 +89,7 @@ import java.util.Set;
                 headers = @Header(name = "Cache-Control", schema = @Schema(type = "string", example = "no-store")),
                 content = @Content(schema = @Schema(oneOf = {ResultRecord.class, DdcAdminSecurityErrorResult.class})))
 })
+@TianquanDataScope(menu = "tianxuan.page.config.oplogs", fallbackMenus = {"tianshu.page.operationLogs"})
 public class DdcOperationLogController {
     private static final Set<String> PAGE_PARAMETERS = Set.of("from", "to", "limit", "beforeTime", "beforeId",
             "actionCode", "actorId", "resourceType", "resourceId", "bizCode", "namespaceCode", "env", "appCode", "outcome");

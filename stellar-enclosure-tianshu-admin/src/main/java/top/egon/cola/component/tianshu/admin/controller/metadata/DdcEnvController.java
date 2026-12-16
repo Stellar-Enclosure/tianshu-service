@@ -30,6 +30,7 @@ import top.egon.cola.component.tianshu.admin.model.vo.DdcPageResult;
 import top.egon.cola.component.tianshu.admin.service.metadata.DdcEnvService;
 import top.egon.cola.component.yuheng.openapi.annotation.EgonApiCatalog;
 import top.egon.cola.component.yuheng.openapi.annotation.EgonGatewayPolicy;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScope;
 
 import java.util.List;
 
@@ -45,6 +46,7 @@ import java.util.List;
 )
 @RequiredArgsConstructor
 @Validated
+@TianquanDataScope(menu = "tianshu.page.envs")
 public class DdcEnvController {
 
     @Qualifier("ddcEnvService") private final DdcEnvService envService;
@@ -95,6 +97,7 @@ public class DdcEnvController {
     @PermissionResource(key = "tianshu.api.env.save", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.env.save")
     @RequiresPermissions(codes = DdcPermissionCodes.WRITE)
+    @TianquanDataScope(menu = "tianshu.page.envs", mode = TianquanDataScope.Mode.WRITE)
     @PostMapping
     public ResultRecord<DdcEnvResult> save(
             @Validated(EgonColaModelValidationGroups.Insert.class) @RequestBody DdcEnvBO request) {
@@ -106,6 +109,7 @@ public class DdcEnvController {
     @PermissionResource(key = "tianshu.api.env.update", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.env.update")
     @RequiresPermissions(codes = DdcPermissionCodes.WRITE)
+    @TianquanDataScope(menu = "tianshu.page.envs", mode = TianquanDataScope.Mode.WRITE)
     @PutMapping("/{code}")
     public ResultRecord<DdcEnvResult> update(
             @PathVariable("code") String code,
@@ -118,6 +122,7 @@ public class DdcEnvController {
     @PermissionResource(key = "tianshu.api.env.delete", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.env.delete")
     @RequiresPermissions(codes = DdcPermissionCodes.WRITE)
+    @TianquanDataScope(menu = "tianshu.page.envs", mode = TianquanDataScope.Mode.WRITE)
     @DeleteMapping("/{code}")
     public ResultRecord<Void> delete(@PathVariable("code") String code) {
         envService.delete(code);
@@ -129,6 +134,7 @@ public class DdcEnvController {
     @PermissionResource(key = "tianshu.api.env.setEnabled", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.env.setEnabled")
     @RequiresPermissions(codes = DdcPermissionCodes.WRITE)
+    @TianquanDataScope(menu = "tianshu.page.envs", mode = TianquanDataScope.Mode.WRITE)
     @PutMapping("/{code}/enabled")
     public ResultRecord<DdcEnvResult> setEnabled(
             @PathVariable("code") String code,

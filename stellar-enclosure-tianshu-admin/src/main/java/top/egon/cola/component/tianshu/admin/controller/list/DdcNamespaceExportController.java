@@ -16,6 +16,7 @@ import top.egon.cola.component.tianshu.admin.permission.DdcPermissionCodes;
 import top.egon.cola.component.tianshu.admin.service.list.DdcNamespaceExportService;
 import top.egon.cola.component.yuheng.openapi.annotation.EgonApiCatalog;
 import top.egon.cola.component.yuheng.openapi.annotation.EgonGatewayPolicy;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScope;
 import top.egon.cola.platform.tianquan.jianshen.contract.permission.ResourceType;
 import top.egon.cola.platform.tianquan.jianshen.contract.permission.annotation.PermissionResource;
 import top.egon.cola.platform.tianquan.jianshen.contract.permission.annotation.RequiresPermissions;
@@ -27,6 +28,7 @@ import java.io.IOException;
 @EgonApiCatalog(businessDomainCode = "xingyuan", businessDomainName = "平台治理域", entityDomainCode = "tianshu-admin",
         entityDomainName = "Dynamic Config Center 管理实体域", interfaceGroupCode = "tianshu")
 @RequiredArgsConstructor
+@TianquanDataScope(menu = "tianshu.page.namespaces")
 public class DdcNamespaceExportController {
     @Qualifier("ddcNamespaceExportService") private final DdcNamespaceExportService export;
 

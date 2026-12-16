@@ -20,6 +20,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import top.egon.cola.component.common.core.exception.CommonException;
 import top.egon.cola.component.common.core.pojo.ResultRecord;
 import top.egon.cola.component.tianshu.admin.config.DdcAiWebConfiguration;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScopeAccessDeniedException;
 
 @Slf4j
 @RestControllerAdvice(assignableTypes = DdcAiResourceController.class)
@@ -61,6 +62,12 @@ public class DdcAiExceptionAdvice {
         log.debug("Invalid Tianshu AI request type={}", exception.getClass().getSimpleName());
         return response(HttpStatus.BAD_REQUEST,
                 ResultRecord.failure(56301, "TIANSHU_AI_VALIDATION_ERROR", "Invalid AI request"));
+    }
+
+    @ExceptionHandler(TianquanDataScopeAccessDeniedException.class)
+    public ResponseEntity<ResultRecord<Void>> handleDataScopeDenied(TianquanDataScopeAccessDeniedException exception) {
+        return response(HttpStatus.FORBIDDEN,
+                ResultRecord.failure(HttpStatus.FORBIDDEN.value(), exception.getCode(), exception.getMessage()));
     }
 
     @ExceptionHandler(Exception.class)

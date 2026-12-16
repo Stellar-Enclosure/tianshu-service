@@ -8,6 +8,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
+import top.egon.cola.platform.tianquan.auth.starter.TianquanClientCredentialsClient;
 import top.egon.cola.platform.tianquan.auth.starter.TianquanJwtVerificationException;
 import top.egon.cola.platform.tianquan.auth.starter.TianquanJwtVerifier;
 import top.egon.cola.platform.tianquan.auth.starter.TianquanVerifiedJwtVO;
@@ -73,6 +74,36 @@ class TianquanHttpModelingActorResolver implements TianshuModelingActorResolver 
                             verified.superAdmin(),
                             verified.userId(),
                             verified.username() == null ? "" : verified.username(),
+                            java.util.Set.of("tianshu")
+                    );
+                }
+                if (verified.kind() == TianquanVerifiedJwtVO.TokenKind.SERVICE_ACCESS) {
+                    if (!verified.audience().contains("tianshu") && !verified.audience().contains("stellar-internal")) {
+                        throw TianshuModelingException.forbidden("服务客户端令牌未获授访问天枢建模资源 (audience=tianshu)");
+                    }
+                    long tenantId = 1L;
+                    String headerTenantId = request.getHeader(TianquanClientCredentialsClient.HEADER_TENANT_ID);
+                    if (headerTenantId != null && !headerTenantId.isBlank()) {
+                        try {
+                            tenantId = Long.parseLong(headerTenantId.trim());
+                        } catch (NumberFormatException ignored) {
+                        }
+                    }
+                    String tenantCode = request.getHeader(TianquanClientCredentialsClient.HEADER_TENANT_CODE);
+                    Long actingUserId = null;
+                    String actingHeader = request.getHeader(TianquanClientCredentialsClient.HEADER_ACTING_USER_ID);
+                    if (actingHeader != null && !actingHeader.isBlank()) {
+                        try {
+                            actingUserId = Long.parseLong(actingHeader.trim());
+                        } catch (NumberFormatException ignored) {
+                        }
+                    }
+                    return new TianshuModelingActor(
+                            tenantId,
+                            tenantCode == null ? "" : tenantCode.trim(),
+                            true,
+                            actingUserId,
+                            "client:" + verified.clientId(),
                             java.util.Set.of("tianshu")
                     );
                 }
