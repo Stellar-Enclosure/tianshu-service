@@ -351,7 +351,7 @@ public final class DdcConfigWorkerApplicationConfiguration {
             TransactionalOutboxAutoConfiguration.class, OutboxStateMachineAutoConfiguration.class, OutboxMybatisPlusAutoConfiguration.class})
     @EnableConfigurationProperties({DdcAdminProperties.class, DdcTenantAdminProperties.class})
     @Import({DdcTenantRegistry.class, DdcTenantContextExecutor.class, DdcConfigPublicationPolicyConfiguration.class,
-            DdcConfigDeliveryPersistenceConfiguration.class, DdcDatabaseReadyValidator.class})
+            DdcConfigDeliveryPersistenceConfiguration.class, DdcShardingSchemaMetadataLoader.class, DdcDatabaseReadyValidator.class})
     public static class PersistenceApplication {
         /** Boot 4 names its managed Jackson 2 mapper jackson2ObjectMapper; application qualifiers stay stable. */
         @Bean static BeanFactoryPostProcessor managedJacksonMapperAliases() {

@@ -33,8 +33,8 @@ import java.util.concurrent.atomic.AtomicReference;
 public final class DdcKubernetesObservationService implements SmartLifecycle, AutoCloseable {
     private static final List<ResourceKind> KINDS = List.of(ResourceKind.POD, ResourceKind.SERVICE,
             ResourceKind.ENDPOINT_SLICE, ResourceKind.DEPLOYMENT, ResourceKind.REPLICA_SET, ResourceKind.STATEFUL_SET);
-    private static final int PAGE_SIZE = 500;
-    private static final int MAX_PAGES = 20;
+    static final int PAGE_SIZE = 50;
+    private static final int MAX_PAGES = 200;
     private static final int MAX_ITEMS = 10_000;
     private static final Set<String> ANNOTATIONS = Set.of("stellar.io/config-revision", "stellar.io/config-content-sha256",
             "stellar.io/config-restart-digest");

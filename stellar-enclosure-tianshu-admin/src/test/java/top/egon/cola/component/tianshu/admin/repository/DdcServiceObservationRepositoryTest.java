@@ -435,7 +435,7 @@ class DdcServiceObservationRepositoryTest {
                         """)));
         var api = mock(DdcKubernetesApiClient.class);
         when(api.scope()).thenReturn(new ScopeVO(Mode.OBSERVER, Set.of("apps-prod"), Set.of()));
-        when(api.list(any(ResourceKind.class), eq("apps-prod"), isNull(), eq(500)))
+        when(api.list(any(ResourceKind.class), eq("apps-prod"), isNull(), eq(50)))
                 .thenAnswer(call -> new ListPage("1", null, resources.getOrDefault(call.getArgument(0), List.of())));
         when(api.watch(any(ResourceKind.class), eq("apps-prod"), eq("1"), eq(Duration.ofSeconds(5)), any()))
                 .thenAnswer(call -> {

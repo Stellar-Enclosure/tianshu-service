@@ -214,7 +214,7 @@ class DdcKubernetesObservationTest {
                 var view = fixture.observer.currentServiceView(serviceBinding());
                 assertThat(view.status()).isEqualTo(StatusEnum.RELISTING); assertThat(view.endpoints()).isEmpty();
                 return new ListPage("20", null, fixture.items.get(ResourceKind.SERVICE));
-            }).when(fixture.api).list(eq(ResourceKind.SERVICE), eq(NAMESPACE), nullable(String.class), eq(500));
+            }).when(fixture.api).list(eq(ResourceKind.SERVICE), eq(NAMESPACE), nullable(String.class), eq(DdcKubernetesObservationService.PAGE_SIZE));
             fixture.observer.refresh();
             fixture.clock.advance(Duration.ofSeconds(30));
             assertThat(fixture.observer.currentServiceView(serviceBinding()).status()).isEqualTo(StatusEnum.STALE);
@@ -298,7 +298,7 @@ class DdcKubernetesObservationTest {
             assertThat(view.invalidatedAt()).isNull();
             assertThatThrownBy(() -> view.currentPods().clear()).isInstanceOf(UnsupportedOperationException.class);
             assertThatThrownBy(() -> view.templateAnnotations().clear()).isInstanceOf(UnsupportedOperationException.class);
-            for (var kind : ResourceKind.values()) verify(fixture.api).list(kind, NAMESPACE, null, 500);
+            for (var kind : ResourceKind.values()) verify(fixture.api).list(kind, NAMESPACE, null, DdcKubernetesObservationService.PAGE_SIZE);
             clearInvocations(fixture.api);
             fixture.observer.currentView(TARGET);
             verifyNoInteractions(fixture.api);
@@ -312,7 +312,7 @@ class DdcKubernetesObservationTest {
             fixture.clock.advance(Duration.ofSeconds(1));
             fixture.items.put(ResourceKind.POD, List.of(pod("new-pod", "reader-new", false)));
             doAnswer(call -> { throw new Failure(FailureKind.FORBIDDEN); }).when(fixture.api)
-                    .list(eq(ResourceKind.ENDPOINT_SLICE), eq(NAMESPACE), nullable(String.class), eq(500));
+                    .list(eq(ResourceKind.ENDPOINT_SLICE), eq(NAMESPACE), nullable(String.class), eq(DdcKubernetesObservationService.PAGE_SIZE));
             fixture.observer.refresh();
             var view = fixture.observer.currentView(TARGET);
             assertThat(view.status()).isEqualTo(StatusEnum.UNAVAILABLE);
@@ -334,14 +334,28 @@ class DdcKubernetesObservationTest {
                 return call.getArgument(2) == null
                         ? new ListPage("20", "next-page", List.of(pod("running-pod", "reader-running", true)))
                         : new ListPage("20", null, List.of(pod("pending-pod", "reader-pending", false)));
-            }).when(fixture.api).list(eq(ResourceKind.POD), eq(NAMESPACE), nullable(String.class), eq(500));
+            }).when(fixture.api).list(eq(ResourceKind.POD), eq(NAMESPACE), nullable(String.class), eq(DdcKubernetesObservationService.PAGE_SIZE));
             fixture.observer.refresh();
             assertThat(during).containsExactly(StatusEnum.RELISTING, StatusEnum.RELISTING);
             assertThat(fixture.observer.currentView(TARGET).fresh()).isTrue();
-            verify(fixture.api).list(ResourceKind.POD, NAMESPACE, "next-page", 500);
+            verify(fixture.api).list(ResourceKind.POD, NAMESPACE, "next-page", DdcKubernetesObservationService.PAGE_SIZE);
+            var replicaPages = List.of(
+                    java.util.stream.IntStream.range(0, 50).<JsonNode>mapToObj(i -> replicaSet("history-rs-" + i, "history-uid-" + i)).toList(),
+                    java.util.stream.IntStream.range(50, 100).<JsonNode>mapToObj(i -> replicaSet("history-rs-" + i, "history-uid-" + i)).toList(),
+                    List.<JsonNode>of(replicaSet("reader-rs", "replica-uid")));
+            doAnswer(call -> {
+                String token = call.getArgument(2);
+                if (token == null) return new ListPage("25", "rs-page-2", replicaPages.get(0));
+                if ("rs-page-2".equals(token)) return new ListPage("25", "rs-page-3", replicaPages.get(1));
+                return new ListPage("25", null, replicaPages.get(2));
+            }).when(fixture.api).list(eq(ResourceKind.REPLICA_SET), eq(NAMESPACE), nullable(String.class), eq(DdcKubernetesObservationService.PAGE_SIZE));
+            fixture.observer.refresh();
+            assertThat(fixture.observer.currentView(TARGET).fresh()).isTrue();
+            verify(fixture.api).list(ResourceKind.REPLICA_SET, NAMESPACE, "rs-page-2", DdcKubernetesObservationService.PAGE_SIZE);
+            verify(fixture.api).list(ResourceKind.REPLICA_SET, NAMESPACE, "rs-page-3", DdcKubernetesObservationService.PAGE_SIZE);
             doAnswer(call -> call.getArgument(2) == null ? new ListPage("30", "next-page", List.of())
                     : new ListPage("31", null, List.of())).when(fixture.api)
-                    .list(eq(ResourceKind.POD), eq(NAMESPACE), nullable(String.class), eq(500));
+                    .list(eq(ResourceKind.POD), eq(NAMESPACE), nullable(String.class), eq(DdcKubernetesObservationService.PAGE_SIZE));
             fixture.observer.refresh();
             assertThat(fixture.observer.currentView(TARGET).fresh()).isFalse();
         }
@@ -350,11 +364,11 @@ class DdcKubernetesObservationTest {
     @Test
     void repeatedContinuationIsRejectedWithABoundedNumberOfRequests() {
         try (var fixture = new Fixture()) {
-            when(fixture.api.list(ResourceKind.POD, NAMESPACE, null, 500)).thenReturn(new ListPage("10", "same", List.of()));
-            when(fixture.api.list(ResourceKind.POD, NAMESPACE, "same", 500)).thenReturn(new ListPage("10", "same", List.of()));
+            when(fixture.api.list(ResourceKind.POD, NAMESPACE, null, DdcKubernetesObservationService.PAGE_SIZE)).thenReturn(new ListPage("10", "same", List.of()));
+            when(fixture.api.list(ResourceKind.POD, NAMESPACE, "same", DdcKubernetesObservationService.PAGE_SIZE)).thenReturn(new ListPage("10", "same", List.of()));
             fixture.observer.refresh();
             assertThat(fixture.observer.currentView(TARGET).status()).isEqualTo(StatusEnum.UNAVAILABLE);
-            verify(fixture.api, times(1)).list(ResourceKind.POD, NAMESPACE, "same", 500);
+            verify(fixture.api, times(1)).list(ResourceKind.POD, NAMESPACE, "same", DdcKubernetesObservationService.PAGE_SIZE);
             assertThat(fixture.sessions).isEmpty();
         }
     }
@@ -612,7 +626,7 @@ class DdcKubernetesObservationTest {
             items.put(ResourceKind.REPLICA_SET, List.of(replicaSet("reader-rs", "replica-uid")));
             items.put(ResourceKind.POD, List.of(pod("running-pod", "reader-running", true), pod("pending-pod", "reader-pending", false)));
             when(api.scope()).thenReturn(new ScopeVO(Mode.OBSERVER, Set.of(NAMESPACE), Set.of()));
-            when(api.list(any(ResourceKind.class), eq(NAMESPACE), nullable(String.class), eq(500)))
+            when(api.list(any(ResourceKind.class), eq(NAMESPACE), nullable(String.class), eq(DdcKubernetesObservationService.PAGE_SIZE)))
                     .thenAnswer(call -> new ListPage("10", null, items.get(call.<ResourceKind>getArgument(0))));
             when(api.watch(any(ResourceKind.class), eq(NAMESPACE), anyString(), eq(Duration.ofSeconds(5)), any()))
                     .thenAnswer(call -> {
