@@ -84,7 +84,6 @@ spring:
   config:
     import:
       - classpath:META-INF/egon-cola-tianshu.properties
-      - classpath:egon-tianshu-persistence.yml
 
 mybatis-plus:
   mapper-locations: classpath*:mybatis/mapper/tianshu/**/*.xml,classpath*:mapper/outbox/**/*.xml
