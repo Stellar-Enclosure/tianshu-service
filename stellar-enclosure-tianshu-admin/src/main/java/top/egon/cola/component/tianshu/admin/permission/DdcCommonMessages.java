@@ -797,20 +797,20 @@ import top.egon.cola.platform.tianquan.jianshen.contract.permission.annotation.P
         defaults = {@LocalizedText(locale = "en-US", text = "Skills"),
                 @LocalizedText(locale = "zh-CN", text = "Skill 管理")})
 @PermissionMessage(pageCode = "common", key = "scope.appPlaceholder", defaultLocale = "zh-CN",
-        defaults = {@LocalizedText(locale = "en-US", text = "Select or enter an application"),
-                @LocalizedText(locale = "zh-CN", text = "请选择或输入应用")})
+        defaults = {@LocalizedText(locale = "en-US", text = "Select application"),
+                @LocalizedText(locale = "zh-CN", text = "请选择应用")})
 @PermissionMessage(pageCode = "common", key = "scope.bizPlaceholder", defaultLocale = "zh-CN",
-        defaults = {@LocalizedText(locale = "en-US", text = "Select or enter a business domain"),
-                @LocalizedText(locale = "zh-CN", text = "请选择或输入业务域")})
+        defaults = {@LocalizedText(locale = "en-US", text = "Select business domain"),
+                @LocalizedText(locale = "zh-CN", text = "请选择业务域")})
 @PermissionMessage(pageCode = "common", key = "scope.envPlaceholder", defaultLocale = "zh-CN",
-        defaults = {@LocalizedText(locale = "en-US", text = "Select or enter an environment"),
-                @LocalizedText(locale = "zh-CN", text = "请选择或输入环境")})
+        defaults = {@LocalizedText(locale = "en-US", text = "Select environment"),
+                @LocalizedText(locale = "zh-CN", text = "请选择环境")})
 @PermissionMessage(pageCode = "common", key = "scope.namespacePlaceholder", defaultLocale = "zh-CN",
-        defaults = {@LocalizedText(locale = "en-US", text = "Select or enter a namespace"),
-                @LocalizedText(locale = "zh-CN", text = "请选择或输入命名空间")})
+        defaults = {@LocalizedText(locale = "en-US", text = "Select namespace"),
+                @LocalizedText(locale = "zh-CN", text = "请选择命名空间")})
 @PermissionMessage(pageCode = "common", key = "scope.noOptions", defaultLocale = "zh-CN",
-        defaults = {@LocalizedText(locale = "en-US", text = "No options. Enter a new value."),
-                @LocalizedText(locale = "zh-CN", text = "无数据，可直接输入新值")})
+        defaults = {@LocalizedText(locale = "en-US", text = "No metadata options available"),
+                @LocalizedText(locale = "zh-CN", text = "暂无可用元数据，请先在系统元数据中维护")})
 @PermissionMessage(pageCode = "common", key = "scope.optionLabel", defaultLocale = "zh-CN",
         defaults = {@LocalizedText(locale = "en-US", text = "{{code}} ({{name}})"),
                 @LocalizedText(locale = "zh-CN", text = "{{code}}（{{name}}）")})
