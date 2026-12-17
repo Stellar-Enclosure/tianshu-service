@@ -126,7 +126,11 @@ public class DdcAdminSecurityConfiguration {
                         .access(operationLogPermission(DdcPermissionCodes.OPERATION_LOG_READ))
                         .requestMatchers(HttpMethod.GET, "/api/v1/tianshu/operation-logs/*")
                         .access(operationLogPermission(DdcPermissionCodes.OPERATION_LOG_READ, DdcPermissionCodes.OPERATION_LOG_DETAIL))
-                        .requestMatchers("/api/v1/tianshu/ai/**")
+                        .requestMatchers(
+                                "/api/v1/tianshu/ai/**",
+                                "/api/v1/tianshu/si/**",
+                                "/api/v1/tianshu/list-views/**"
+                        )
                         .authenticated()
                         .requestMatchers("/api/v1/tianshu/cache/**")
                         .access(scopeAndPermission(DdcAdminCapability.CACHE))

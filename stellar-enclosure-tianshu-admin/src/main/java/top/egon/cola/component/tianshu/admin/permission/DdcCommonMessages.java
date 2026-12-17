@@ -743,8 +743,8 @@ import top.egon.cola.platform.tianquan.jianshen.contract.permission.annotation.P
         defaults = {@LocalizedText(locale = "en-US", text = "Refresh interface text"),
                 @LocalizedText(locale = "zh-CN", text = "刷新界面文案")})
 @PermissionMessage(pageCode = "common", key = "nav.aiResources", defaultLocale = "zh-CN",
-        defaults = {@LocalizedText(locale = "en-US", text = "AI resources"),
-                @LocalizedText(locale = "zh-CN", text = "AI 资源管理")})
+        defaults = {@LocalizedText(locale = "en-US", text = "Agent & AI Assets"),
+                @LocalizedText(locale = "zh-CN", text = "智能体与 AI 资产")})
 @PermissionMessage(pageCode = "common", key = "nav.apps", defaultLocale = "zh-CN",
         defaults = {@LocalizedText(locale = "en-US", text = "Applications"),
                 @LocalizedText(locale = "zh-CN", text = "应用")})
@@ -767,14 +767,14 @@ import top.egon.cola.platform.tianquan.jianshen.contract.permission.annotation.P
         defaults = {@LocalizedText(locale = "en-US", text = "Environments"),
                 @LocalizedText(locale = "zh-CN", text = "环境")})
 @PermissionMessage(pageCode = "common", key = "nav.i18n", defaultLocale = "zh-CN",
-        defaults = {@LocalizedText(locale = "en-US", text = "Enterprise metadata center"),
-                @LocalizedText(locale = "zh-CN", text = "企业元数据中心")})
+        defaults = {@LocalizedText(locale = "en-US", text = "I18n Messages"),
+                @LocalizedText(locale = "zh-CN", text = "国际化文案")})
 @PermissionMessage(pageCode = "common", key = "nav.instances", defaultLocale = "zh-CN",
         defaults = {@LocalizedText(locale = "en-US", text = "Configuration clients"),
                 @LocalizedText(locale = "zh-CN", text = "配置客户端实例")})
 @PermissionMessage(pageCode = "common", key = "nav.metadata", defaultLocale = "zh-CN",
-        defaults = {@LocalizedText(locale = "en-US", text = "Metadata"),
-                @LocalizedText(locale = "zh-CN", text = "元数据管理")})
+        defaults = {@LocalizedText(locale = "en-US", text = "System Metadata"),
+                @LocalizedText(locale = "zh-CN", text = "系统元数据")})
 @PermissionMessage(pageCode = "common", key = "nav.namespaces", defaultLocale = "zh-CN",
         defaults = {@LocalizedText(locale = "en-US", text = "Namespaces"),
                 @LocalizedText(locale = "zh-CN", text = "命名空间")})

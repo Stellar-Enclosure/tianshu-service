@@ -138,21 +138,21 @@ public class DdcAiResourceController {
     @RequiresPermissions(codes = DdcPermissionCodes.AI_READ)
     @GetMapping
     public ResponseEntity<PageResultRecord<DdcAiResourceSummaryDTO>> page(
-            @Parameter(description = "Business code", required = true,
-                    schema = @Schema(type = "string", minLength = 1, maxLength = 128, pattern = "^[^\\p{Cntrl}]+$"))
-            @RequestParam("bizCode") @NotBlank @Size(max = 128)
+            @Parameter(description = "Optional business code filter",
+                    schema = @Schema(type = "string", maxLength = 128, pattern = "^[^\\p{Cntrl}]+$"))
+            @RequestParam(value = "bizCode", required = false) @Size(max = 128)
             @Pattern(regexp = "^[^\\p{Cntrl}]+$") String bizCode,
-            @Parameter(description = "Namespace code", required = true,
-                    schema = @Schema(type = "string", minLength = 1, maxLength = 128, pattern = "^[^\\p{Cntrl}]+$"))
-            @RequestParam("namespaceCode") @NotBlank @Size(max = 128)
+            @Parameter(description = "Optional namespace code filter",
+                    schema = @Schema(type = "string", maxLength = 128, pattern = "^[^\\p{Cntrl}]+$"))
+            @RequestParam(value = "namespaceCode", required = false) @Size(max = 128)
             @Pattern(regexp = "^[^\\p{Cntrl}]+$") String namespaceCode,
-            @Parameter(description = "Environment code", required = true,
-                    schema = @Schema(type = "string", minLength = 1, maxLength = 32, pattern = "^[^\\p{Cntrl}]+$"))
-            @RequestParam("env") @NotBlank @Size(max = 32)
+            @Parameter(description = "Optional environment code filter",
+                    schema = @Schema(type = "string", maxLength = 32, pattern = "^[^\\p{Cntrl}]+$"))
+            @RequestParam(value = "env", required = false) @Size(max = 32)
             @Pattern(regexp = "^[^\\p{Cntrl}]+$") String env,
-            @Parameter(description = "Application code", required = true,
-                    schema = @Schema(type = "string", minLength = 1, maxLength = 128, pattern = "^[^\\p{Cntrl}]+$"))
-            @RequestParam("appCode") @NotBlank @Size(max = 128)
+            @Parameter(description = "Optional application code filter",
+                    schema = @Schema(type = "string", maxLength = 128, pattern = "^[^\\p{Cntrl}]+$"))
+            @RequestParam(value = "appCode", required = false) @Size(max = 128)
             @Pattern(regexp = "^[^\\p{Cntrl}]+$") String appCode,
             @Parameter(description = "Resource kind", required = true,
                     schema = @Schema(type = "string", allowableValues = {"PROMPT", "SKILL"}))

@@ -75,9 +75,18 @@ public class DdcI18nPageService {
     @Qualifier("ddcMetadataReadTransactionTemplate") private final TransactionTemplate readTransaction;
     @Qualifier("ddcPublishClock") private final Clock clock;
 
+    @Autowired(required = false)
+    private top.egon.cola.component.tianshu.admin.service.metadata.DdcDefaultScopeProvisioner defaultScopeProvisioner;
+
     public DdcI18nPageResult create(DdcI18nCreateCommand command) {
         long started = System.nanoTime();
-        DdcI18nScope scope = new DdcI18nScope(command.bizCode(), command.namespaceCode(), command.env(), command.appCode());
+        String effectiveNs = (command.namespaceCode() == null || command.namespaceCode().isBlank())
+                ? "default" : command.namespaceCode().trim();
+        if (defaultScopeProvisioner != null) {
+            defaultScopeProvisioner.ensureScopeBindingReady(
+                    command.bizCode(), effectiveNs, command.env(), command.appCode());
+        }
+        DdcI18nScope scope = new DdcI18nScope(command.bizCode(), effectiveNs, command.env(), command.appCode());
         scopes.require(scope, DdcAdminCapability.WRITE);
         validation.key(command.pageCode()); validation.name(command.name());
         var selection = activations.resolve(target(scope, command.catalogScopeId()), command.catalogActivationVersion());
@@ -130,14 +139,29 @@ public class DdcI18nPageService {
     }
 
     public DdcPageResult<DdcI18nPageSummary> page(DdcI18nScope scope, PageQuery query) {
-        scopes.require(scope, DdcAdminCapability.READ);
+        scopes.requirePermission(DdcAdminCapability.READ);
         if (query.pageNo() < 1 || query.pageSize() < 1 || query.pageSize() > 100) throw DdcI18nValidation.invalid("Invalid paging");
-        var page = repository.search(scope, query);
+        DdcI18nScope optionalScope = new DdcI18nScope(
+                optionalFilter(scope == null ? null : scope.bizCode(), 128),
+                optionalFilter(scope == null ? null : scope.namespaceCode(), 128),
+                optionalFilter(scope == null ? null : scope.env(), 32),
+                optionalFilter(scope == null ? null : scope.appCode(), 128));
+        var page = repository.search(optionalScope, query);
         return DdcPageResult.<DdcI18nPageSummary>builder().records(page.getRecords().stream().map(row ->
                 new DdcI18nPageSummary(decimal(row.getId()), row.getBizCode(), row.getNamespaceCode(), row.getEnvCode(),
                         row.getAppCode(), row.getPageCode(), row.getName(), row.getDefaultLocale(),
                         decimal(row.getVersion()), decimal(row.getPublishedVersion()))).toList())
                 .pageNo(page.getPageNo()).pageSize(page.getPageSize()).total(page.getTotal()).build();
+    }
+
+    private static String optionalFilter(String value, int maxLen) {
+        if (value == null) return null;
+        String trimmed = value.trim();
+        if (trimmed.isEmpty()) return null;
+        if (trimmed.length() > maxLen || trimmed.chars().anyMatch(Character::isISOControl)) {
+            throw DdcI18nValidation.invalid("Invalid scope filter");
+        }
+        return trimmed;
     }
 
     public DdcI18nPageResult replaceDraft(Long id, DdcI18nDraftCommand command) {

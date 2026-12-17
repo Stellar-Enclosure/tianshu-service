@@ -83,12 +83,12 @@
     </select>
 
     <select id="countByEnv" resultType="long">
-        SELECT count(*) FROM ddc_config_item c
+        SELECT count(*) AS total FROM ddc_config_item c
         WHERE c.tenant_id = #{tenantId} AND c.env = #{env} AND c.deleted_at IS NULL
     </select>
 
     <select id="countByBizCodeAndAppCode" resultType="long">
-        SELECT count(*) FROM ddc_config_item c
+        SELECT count(*) AS total FROM ddc_config_item c
         WHERE c.tenant_id = #{tenantId} AND c.biz_code = #{bizCode} AND c.app_code = #{appCode}
           AND c.deleted_at IS NULL
     </select>
@@ -138,7 +138,7 @@
     </select>
 
     <select id="countPage" resultType="long">
-        SELECT count(*) FROM ddc_config_item c WHERE <include refid="SearchWhere"/>
+        SELECT count(*) AS total FROM ddc_config_item c WHERE <include refid="SearchWhere"/>
     </select>
 
     <update id="deleteVersionedById">

@@ -35,7 +35,7 @@
         SELECT <include refid="Columns"/> FROM ddc_env WHERE tenant_id = #{tenantId} AND env_code = #{envCode} AND deleted_at IS NULL
     </select>
     <select id="countByEnvCode" resultType="long">
-        SELECT count(*) FROM ddc_env WHERE tenant_id = #{tenantId} AND env_code = #{envCode} AND deleted_at IS NULL
+        SELECT count(*) AS total FROM ddc_env WHERE tenant_id = #{tenantId} AND env_code = #{envCode} AND deleted_at IS NULL
         <if test="excludeId != null">AND id &lt;&gt; #{excludeId}</if>
     </select>
     <select id="selectAllActive" resultMap="DdcEnvPOResultMap">
@@ -67,7 +67,7 @@
         ORDER BY e.sort_order, e.env_code, e.id LIMIT #{limit} OFFSET #{offset}
     </select>
     <select id="countPage" resultType="long">
-        SELECT count(*) FROM ddc_env e WHERE <include refid="PageWhere"/>
+        SELECT count(*) AS total FROM ddc_env e WHERE <include refid="PageWhere"/>
     </select>
     <update id="deleteVersionedById">
         UPDATE ddc_env SET deleted_at = CURRENT_TIMESTAMP AT TIME ZONE 'UTC', version = version + 1,

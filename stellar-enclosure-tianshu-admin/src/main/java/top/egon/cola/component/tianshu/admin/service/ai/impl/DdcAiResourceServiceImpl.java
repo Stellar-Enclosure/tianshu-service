@@ -155,8 +155,15 @@ public class DdcAiResourceServiceImpl implements DdcAiResourceService {
     @Qualifier("ddcAiOptimizationService")
     private final ObjectProvider<DdcAiOptimizationService> optimizationService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private top.egon.cola.component.tianshu.admin.service.metadata.DdcDefaultScopeProvisioner defaultScopeProvisioner;
+
     @Override
     public DdcAiResourceResult create(DdcAiCreateCommand command) {
+        if (defaultScopeProvisioner != null && command != null && command.getScope() != null) {
+            DdcAiScopeDTO s = command.getScope();
+            defaultScopeProvisioner.ensureScopeBindingReady(s.bizCode(), s.namespaceCode(), s.env(), s.appCode());
+        }
         return commandTransactionTemplate.execute(status -> createInTransaction(command));
     }
 
@@ -966,16 +973,43 @@ public class DdcAiResourceServiceImpl implements DdcAiResourceService {
     }
 
     private DdcPageResult<DdcAiResourceSummaryDTO> pageInTransaction(DdcAiPageQuery query) {
-        DdcAiScopeDTO scope = query.toScope();
-        Long namespaceId = scopeValidator.resolveNamespaceIdForRead(scope);
+        String bizCode = blankToNull(query.getBizCode());
+        String namespaceCode = blankToNull(query.getNamespaceCode());
+        String env = blankToNull(query.getEnv());
+        String appCode = blankToNull(query.getAppCode());
+        String prefix = blankToNull(query.getResourceKeyPrefix());
         PageQuery page = new PageQuery(query.getPageNo(), query.getPageSize());
-        String prefix = query.getResourceKeyPrefix() == null || query.getResourceKeyPrefix().isEmpty()
-                ? null : query.getResourceKeyPrefix();
-        DdcPageResult<DdcAiResourceBO> rows = resourceRepository.search(scope.bizCode(), namespaceId,
-                scope.env(), scope.appCode(), query.getKind(), prefix, page);
+
+        Long namespaceId = null;
+        if (bizCode != null && namespaceCode != null && env != null && appCode != null) {
+            namespaceId = scopeValidator.resolveNamespaceIdForRead(
+                    new DdcAiScopeDTO(bizCode, namespaceCode, env, appCode));
+        } else {
+            scopeValidator.assertHasCatalogReadPermission();
+            if (namespaceCode != null) {
+                if (bizCode == null) {
+                    return DdcPageResult.<DdcAiResourceSummaryDTO>builder()
+                            .records(List.of()).total(0L).pageNo(page.pageNo()).pageSize(page.pageSize()).build();
+                }
+                Optional<Long> resolvedNs = scopeValidator.findOptionalNamespaceIdForRead(bizCode, namespaceCode);
+                if (resolvedNs.isEmpty()) {
+                    return DdcPageResult.<DdcAiResourceSummaryDTO>builder()
+                            .records(List.of()).total(0L).pageNo(page.pageNo()).pageSize(page.pageSize()).build();
+                }
+                namespaceId = resolvedNs.get();
+            }
+        }
+        DdcPageResult<DdcAiResourceBO> rows = resourceRepository.search(bizCode, namespaceId,
+                env, appCode, query.getKind(), prefix, page);
         return DdcPageResult.<DdcAiResourceSummaryDTO>builder()
                 .records(resultConverter.toTargetList(rows.getRecords()))
                 .total(rows.getTotal()).pageNo(rows.getPageNo()).pageSize(rows.getPageSize()).build();
+    }
+
+    private static String blankToNull(String value) {
+        if (value == null) return null;
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     private DdcAiResourceResult replaceDraftInTransaction(DdcAiIdQuery query, DdcAiDraftCommand command) {

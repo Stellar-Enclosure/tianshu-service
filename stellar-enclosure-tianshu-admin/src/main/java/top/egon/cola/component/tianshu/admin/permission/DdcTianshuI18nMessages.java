@@ -65,8 +65,8 @@ import top.egon.cola.platform.tianquan.jianshen.contract.permission.annotation.P
         defaults = {@LocalizedText(locale = "en-US", text = "Someone else modified this draft. Your local edits have been kept"),
                 @LocalizedText(locale = "zh-CN", text = "草稿已被其他人修改，本地编辑已保留")})
 @PermissionMessage(pageCode = "tianshu.i18n", key = "description", defaultLocale = "zh-CN",
-        defaults = {@LocalizedText(locale = "en-US", text = "Enterprise metadata center: manage page text by application, save drafts, and publish language bundles for frontend use."),
-                @LocalizedText(locale = "zh-CN", text = "企业元数据中心：按应用维护页面文案，保存草稿并发布后供前端读取语言包。")})
+        defaults = {@LocalizedText(locale = "en-US", text = "Manage page translations by application, save drafts, and publish language bundles."),
+                @LocalizedText(locale = "zh-CN", text = "按应用维护页面多语言文案，保存草稿并发布后供前端读取语言包。")})
 @PermissionMessage(pageCode = "tianshu.i18n", key = "editor.create", defaultLocale = "zh-CN",
         defaults = {@LocalizedText(locale = "en-US", text = "Create page language bundle"),
                 @LocalizedText(locale = "zh-CN", text = "新建页面语言包")})

@@ -24,12 +24,12 @@
         WHERE tenant_id = #{tenantId} AND public_id = #{publicId} AND deleted_at IS NULL</select>
     <select id="selectActiveByBizAndCode" resultMap="DdcNamespacePOResultMap">SELECT <include refid="Columns"/> FROM ddc_namespace
         WHERE tenant_id = #{tenantId} AND biz_code = #{bizCode} AND namespace_code = #{namespaceCode} AND deleted_at IS NULL</select>
-    <select id="countByBizCode" resultType="long">SELECT count(*) FROM ddc_namespace WHERE tenant_id = #{tenantId}
+    <select id="countByBizCode" resultType="long">SELECT count(*) AS total FROM ddc_namespace WHERE tenant_id = #{tenantId}
         AND biz_code = #{bizCode} AND deleted_at IS NULL</select>
-    <select id="countByNamespace" resultType="long">SELECT count(*) FROM ddc_namespace WHERE tenant_id = #{tenantId}
+    <select id="countByNamespace" resultType="long">SELECT count(*) AS total FROM ddc_namespace WHERE tenant_id = #{tenantId}
         AND biz_code = #{bizCode} AND namespace = #{namespace} AND deleted_at IS NULL
         <if test="excludeId != null">AND id &lt;&gt; #{excludeId}</if></select>
-    <select id="countByNamespaceCode" resultType="long">SELECT count(*) FROM ddc_namespace WHERE tenant_id = #{tenantId}
+    <select id="countByNamespaceCode" resultType="long">SELECT count(*) AS total FROM ddc_namespace WHERE tenant_id = #{tenantId}
         AND biz_code = #{bizCode} AND namespace_code = #{namespaceCode} AND deleted_at IS NULL
         <if test="excludeId != null">AND id &lt;&gt; #{excludeId}</if></select>
     <select id="selectByBizCode" resultMap="DdcNamespacePOResultMap">SELECT <include refid="Columns"/> FROM ddc_namespace
@@ -56,7 +56,7 @@
         WHERE <include refid="ListWhere"/> ORDER BY biz_code, namespace_code, id</select>
     <select id="selectPage" resultMap="DdcNamespacePOResultMap">SELECT <include refid="Columns"/> FROM ddc_namespace
         WHERE <include refid="PageWhere"/> ORDER BY biz_code, namespace_code, id LIMIT #{limit} OFFSET #{offset}</select>
-    <select id="countPage" resultType="long">SELECT count(*) FROM ddc_namespace WHERE <include refid="PageWhere"/></select>
+    <select id="countPage" resultType="long">SELECT count(*) AS total FROM ddc_namespace WHERE <include refid="PageWhere"/></select>
     <update id="deleteVersionedById">UPDATE ddc_namespace SET deleted_at = CURRENT_TIMESTAMP AT TIME ZONE 'UTC',
         version = version + 1, update_user_id = #{et.updateUserId}, update_time = #{et.updateTime}
         WHERE tenant_id = #{et.tenantId} AND id = #{et.id} AND version = #{et.version} AND deleted_at IS NULL</update>

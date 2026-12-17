@@ -35,6 +35,9 @@ public class DdcTenantContextFilter extends OncePerRequestFilter {
     @Qualifier("ddcAdminAuthenticationEntryPoint")
     private final DdcAdminAuthenticationEntryPoint securityHandler;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private top.egon.cola.component.tianshu.admin.service.metadata.DdcDefaultScopeProvisioner defaultScopeProvisioner;
+
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI();
@@ -80,6 +83,14 @@ public class DdcTenantContextFilter extends OncePerRequestFilter {
         }
 
         try (DdcTenantContextExecutor.Scope ignored = tenantContextExecutor.bind(tenantContext)) {
+            if (defaultScopeProvisioner != null && tenantContext.tenantId() != null) {
+                try {
+                    defaultScopeProvisioner.ensureCurrentTenantCatalogSeeded(tenantContext.tenantId());
+                } catch (Exception ex) {
+                    log.debug("Deferred tenant catalog initialization for tenantId={}: {}",
+                            tenantContext.tenantId(), ex.getMessage());
+                }
+            }
             filterChain.doFilter(request, response);
         }
     }

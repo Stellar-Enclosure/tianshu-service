@@ -36,7 +36,7 @@
             JOIN selected s ON s.source_id=m.source_id
             WHERE m.tenant_id=#{tenantId} AND m.catalog_scope_id=#{catalogScopeId} AND m.deleted_at IS NULL
         )
-        SELECT COUNT(*) FROM (
+        SELECT COUNT(*) AS total FROM (
             SELECT 1 FROM ddc_resource_metadata_projection r JOIN selected s ON s.source_id=r.source_id
             WHERE r.tenant_id=#{tenantId} AND r.catalog_scope_id=#{catalogScopeId} AND r.deleted_at IS NULL
             GROUP BY r.metadata_kind, LOWER(r.definition_key) HAVING COUNT(*) &gt; 1

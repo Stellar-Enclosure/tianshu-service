@@ -127,7 +127,7 @@
     </select>
 
     <select id="countPage" resultType="long">
-        SELECT count(*)
+        SELECT count(*) AS total
         FROM ddc_ai_optimization_run r
         WHERE r.tenant_id = #{tenantId} AND r.deleted_at IS NULL AND r.resource_id = #{query.resourceId}
         <if test="query.state != null">AND r.state = #{query.state}</if>

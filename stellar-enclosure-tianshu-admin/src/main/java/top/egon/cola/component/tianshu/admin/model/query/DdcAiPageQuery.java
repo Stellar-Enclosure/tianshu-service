@@ -21,24 +21,20 @@ import top.egon.cola.component.tianshu.model.ai.DdcAiScopeDTO;
 @Builder
 public class DdcAiPageQuery {
 
-    @NotBlank
     @Size(max = 128)
-    @Pattern(regexp = "^[^\\p{Cntrl}]+$")
+    @Pattern(regexp = "^$|^[^\\p{Cntrl}]+$")
     private String bizCode;
 
-    @NotBlank
     @Size(max = 128)
-    @Pattern(regexp = "^[^\\p{Cntrl}]+$")
+    @Pattern(regexp = "^$|^[^\\p{Cntrl}]+$")
     private String namespaceCode;
 
-    @NotBlank
     @Size(max = 32)
-    @Pattern(regexp = "^[^\\p{Cntrl}]+$")
+    @Pattern(regexp = "^$|^[^\\p{Cntrl}]+$")
     private String env;
 
-    @NotBlank
     @Size(max = 128)
-    @Pattern(regexp = "^[^\\p{Cntrl}]+$")
+    @Pattern(regexp = "^$|^[^\\p{Cntrl}]+$")
     private String appCode;
 
     @NotNull

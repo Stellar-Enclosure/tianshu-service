@@ -87,6 +87,9 @@ public class DdcSiResourceServiceImpl implements DdcSiResourceService {
     @Qualifier("ddcSiMcpPublicationVerifier")
     private final DdcSiMcpPublicationVerifier mcpPublicationVerifier;
 
+    @Autowired(required = false)
+    private top.egon.cola.component.tianshu.admin.service.metadata.DdcDefaultScopeProvisioner defaultScopeProvisioner;
+
     @Override
     public DdcPageResult<DdcSiResourceBO> page(Long tenantId, String bizCode, String namespaceCode, String envCode,
                                                String appCode, DdcSiKindEnum kind,
@@ -109,12 +112,16 @@ public class DdcSiResourceServiceImpl implements DdcSiResourceService {
     public DdcSiResourceBO create(Long tenantId, String bizCode, String namespaceCode, String envCode, String appCode,
                                   DdcSiKindEnum kind, String resourceKey, String displayName, String description,
                                   List<String> tags, DdcSiSourceTypeEnum sourceType, String specJson, String actor) {
+        String effectiveNs = (namespaceCode == null || namespaceCode.isBlank()) ? "default" : namespaceCode.trim();
+        if (defaultScopeProvisioner != null) {
+            defaultScopeProvisioner.ensureScopeBindingReady(bizCode, effectiveNs, envCode, appCode);
+        }
         DdcSiContentStrategy strategy = selectStrategy(kind);
         NormalizedContent normalized = strategy.validateAndNormalize(kind, specJson);
         String searchable = strategy.extractSearchableText(kind, normalized.getNormalizedJson(), displayName, description);
 
         return transactionTemplate.execute(status -> {
-            Long namespaceId = repository.resolveNamespaceId(tenantId, bizCode, namespaceCode);
+            Long namespaceId = repository.resolveNamespaceId(tenantId, bizCode, effectiveNs);
             Instant now = clock.instant();
             DdcSiResourceBO inserted = repository.insert(DdcSiResourceBO.builder()
                     .tenantId(tenantId)
@@ -125,7 +132,7 @@ public class DdcSiResourceServiceImpl implements DdcSiResourceService {
                     .version(0L)
                     .bizCode(bizCode)
                     .namespaceId(namespaceId)
-                    .namespaceCode(namespaceCode)
+                    .namespaceCode(effectiveNs)
                     .envCode(envCode)
                     .appCode(appCode)
                     .kind(kind)

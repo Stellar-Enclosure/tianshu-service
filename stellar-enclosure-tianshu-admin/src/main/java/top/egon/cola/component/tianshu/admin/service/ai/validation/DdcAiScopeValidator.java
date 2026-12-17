@@ -47,6 +47,51 @@ public class DdcAiScopeValidator {
         return resolveNamespaceId(scope, Permission.READ);
     }
 
+    /** Verifies catalog-level read capability for optional combinational list queries without requiring a single 4-part scope. */
+    public void assertHasCatalogReadPermission() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication != null) {
+            if (!authentication.isAuthenticated()
+                    || !(authentication.getPrincipal() instanceof Rbac3UserDetails user)) {
+                throw scopeForbidden();
+            }
+            if (authentication.getAuthorities().stream()
+                    .noneMatch(authority -> "SCOPE_TIANSHU_AI_READ".equals(authority.getAuthority()))) {
+                throw scopeForbidden();
+            }
+            user = permissionExecution.require(
+                    top.egon.cola.platform.tianquan.jianshen.starter.permission.PermissionExecutionContext.currentApiKey());
+            boolean allowed = user.permissions().contains("TIANSHU_AI_READ")
+                    || user.permissions().contains("TIANSHU_AI_READ:*")
+                    || user.permissions().stream().anyMatch(p -> p != null && p.startsWith("TIANSHU_AI_READ:"));
+            if (!allowed) {
+                throw scopeForbidden();
+            }
+            return;
+        }
+        if (DdcAiSystemActor.current().isPresent()) {
+            if (MDC.get("tenantId") == null || MDC.get("tenantId").isBlank()) {
+                throw scopeForbidden();
+            }
+            return;
+        }
+        throw scopeForbidden();
+    }
+
+    /** Resolves an optional namespace filter when both bizCode and namespaceCode are supplied; returns empty if absent. */
+    public java.util.Optional<Long> findOptionalNamespaceIdForRead(String bizCode, String namespaceCode) {
+        assertHasCatalogReadPermission();
+        if (bizCode == null || bizCode.isBlank() || namespaceCode == null || namespaceCode.isBlank()) {
+            return java.util.Optional.empty();
+        }
+        return namespaceRepository.findByBizCodeAndNamespaceCode(bizCode.trim(), namespaceCode.trim())
+                .map(ns -> {
+                    requireNamespacePermission(ns.getPublicId(), Permission.READ,
+                            new DdcAiScopeDTO(bizCode.trim(), namespaceCode.trim(), "any", "any"));
+                    return ns.getId();
+                });
+    }
+
     public Long resolveNamespaceIdForWrite(@NotNull @Valid DdcAiScopeDTO scope) {
         return resolveNamespaceId(scope, Permission.WRITE);
     }

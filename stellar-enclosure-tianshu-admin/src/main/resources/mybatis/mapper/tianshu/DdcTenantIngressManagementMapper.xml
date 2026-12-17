@@ -193,7 +193,7 @@
           AND deleted_at IS NULL
     </update>
     <select id="countRetainedSnapshots" resultType="long" useCache="false">
-        SELECT count(*) FROM ddc_tenant_ingress_snapshot s
+        SELECT count(*) AS total FROM ddc_tenant_ingress_snapshot s
         JOIN ddc_tenant_ingress_binding b ON b.tenant_id = s.tenant_id AND b.id = s.binding_id
         WHERE s.tenant_id = #{tenantId} AND b.tenant_id = #{tenantId}
           AND s.deleted_at IS NULL AND s.retired_at IS NULL AND b.deleted_at IS NULL AND b.environment = #{environment}

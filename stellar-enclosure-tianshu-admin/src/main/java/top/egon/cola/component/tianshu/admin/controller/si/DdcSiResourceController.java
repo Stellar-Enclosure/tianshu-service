@@ -87,7 +87,7 @@ import java.util.List;
 )
 @RequiredArgsConstructor(onConstructor_ = @Autowired)
 @Validated
-@TianquanDataScope(menu = "tianshu.page.siCatalog", fallbackMenus = {"tianshu.page.siMatrix"})
+@TianquanDataScope(menu = "tianshu.page.siAgents", fallbackMenus = {"tianshu.page.siMcps", "tianshu.page.siCatalog", "tianshu.page.siMatrix"})
 public class DdcSiResourceController {
 
     private static final String TENANT_HEADER = "X-Egon-Tianshu-Tenant";
@@ -140,7 +140,7 @@ public class DdcSiResourceController {
     @GetMapping("/env-matrix")
     public ResponseEntity<ResultRecord<List<DdcSiEnvMatrixResult>>> getEnvMatrix(
             @RequestParam("bizCode") @NotBlank @Size(max = 128) String bizCode,
-            @RequestParam("namespaceCode") @NotBlank @Size(max = 128) String namespaceCode,
+            @RequestParam(value = "namespaceCode", defaultValue = "default") @NotBlank @Size(max = 128) String namespaceCode,
             @RequestParam("kind") @NotNull DdcSiKindEnum kind,
             @RequestParam("resourceKey") @NotBlank @Size(max = 128) String resourceKey) {
         Long tenantId = requireTenantId();
@@ -184,7 +184,7 @@ public class DdcSiResourceController {
     @PermissionResource(key = "tianshu.api.siResource.create", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.siResource.create")
     @RequiresPermissions(codes = DdcPermissionCodes.SI_RESOURCE_WRITE)
-    @TianquanDataScope(menu = "tianshu.page.siCatalog", fallbackMenus = {"tianshu.page.siMatrix"}, mode = TianquanDataScope.Mode.WRITE)
+    @TianquanDataScope(menu = "tianshu.page.siAgents", fallbackMenus = {"tianshu.page.siMcps", "tianshu.page.siCatalog", "tianshu.page.siMatrix"}, mode = TianquanDataScope.Mode.WRITE)
     @PostMapping
     public ResponseEntity<ResultRecord<DdcSiResourceResult>> create(
             @Valid @RequestBody DdcSiCreateCommand command,
@@ -217,7 +217,7 @@ public class DdcSiResourceController {
     @PermissionResource(key = "tianshu.api.siResource.replaceDraft", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.siResource.replaceDraft")
     @RequiresPermissions(codes = DdcPermissionCodes.SI_RESOURCE_WRITE)
-    @TianquanDataScope(menu = "tianshu.page.siCatalog", fallbackMenus = {"tianshu.page.siMatrix"}, mode = TianquanDataScope.Mode.WRITE)
+    @TianquanDataScope(menu = "tianshu.page.siAgents", fallbackMenus = {"tianshu.page.siMcps", "tianshu.page.siCatalog", "tianshu.page.siMatrix"}, mode = TianquanDataScope.Mode.WRITE)
     @PutMapping("/{id}/draft")
     public ResponseEntity<ResultRecord<DdcSiResourceResult>> replaceDraft(
             @PathVariable("id") @Positive Long id,
@@ -244,7 +244,7 @@ public class DdcSiResourceController {
     @PermissionResource(key = "tianshu.api.siResource.publish", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.siResource.publish")
     @RequiresPermissions(codes = DdcPermissionCodes.SI_RESOURCE_PUBLISH)
-    @TianquanDataScope(menu = "tianshu.page.siCatalog", fallbackMenus = {"tianshu.page.siMatrix"}, mode = TianquanDataScope.Mode.WRITE)
+    @TianquanDataScope(menu = "tianshu.page.siAgents", fallbackMenus = {"tianshu.page.siMcps", "tianshu.page.siCatalog", "tianshu.page.siMatrix"}, mode = TianquanDataScope.Mode.WRITE)
     @PostMapping("/{id}/publications")
     public ResponseEntity<ResultRecord<DdcSiVersionResult>> publish(
             @PathVariable("id") @Positive Long id,
@@ -265,7 +265,7 @@ public class DdcSiResourceController {
     @PermissionResource(key = "tianshu.api.siResource.promote", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.siResource.promote")
     @RequiresPermissions(codes = DdcPermissionCodes.SI_RESOURCE_PROMOTE)
-    @TianquanDataScope(menu = "tianshu.page.siCatalog", fallbackMenus = {"tianshu.page.siMatrix"}, mode = TianquanDataScope.Mode.WRITE)
+    @TianquanDataScope(menu = "tianshu.page.siAgents", fallbackMenus = {"tianshu.page.siMcps", "tianshu.page.siCatalog", "tianshu.page.siMatrix"}, mode = TianquanDataScope.Mode.WRITE)
     @PostMapping("/{id}/promotions")
     public ResponseEntity<ResultRecord<DdcSiVersionResult>> promote(
             @PathVariable("id") @Positive Long id,
@@ -286,7 +286,7 @@ public class DdcSiResourceController {
     @PermissionResource(key = "tianshu.api.siResource.rollback", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.siResource.rollback")
     @RequiresPermissions(codes = DdcPermissionCodes.SI_RESOURCE_PUBLISH)
-    @TianquanDataScope(menu = "tianshu.page.siCatalog", fallbackMenus = {"tianshu.page.siMatrix"}, mode = TianquanDataScope.Mode.WRITE)
+    @TianquanDataScope(menu = "tianshu.page.siAgents", fallbackMenus = {"tianshu.page.siMcps", "tianshu.page.siCatalog", "tianshu.page.siMatrix"}, mode = TianquanDataScope.Mode.WRITE)
     @PostMapping("/{id}/rollbacks")
     public ResponseEntity<ResultRecord<DdcSiVersionResult>> rollback(
             @PathVariable("id") @Positive Long id,
@@ -306,7 +306,7 @@ public class DdcSiResourceController {
     @PermissionResource(key = "tianshu.api.siResource.changeLifecycle", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.siResource.changeLifecycle")
     @RequiresPermissions(codes = DdcPermissionCodes.SI_RESOURCE_PUBLISH)
-    @TianquanDataScope(menu = "tianshu.page.siCatalog", fallbackMenus = {"tianshu.page.siMatrix"}, mode = TianquanDataScope.Mode.WRITE)
+    @TianquanDataScope(menu = "tianshu.page.siAgents", fallbackMenus = {"tianshu.page.siMcps", "tianshu.page.siCatalog", "tianshu.page.siMatrix"}, mode = TianquanDataScope.Mode.WRITE)
     @PostMapping("/{id}/lifecycle")
     public ResponseEntity<ResultRecord<DdcSiResourceResult>> changeLifecycle(
             @PathVariable("id") @Positive Long id,
@@ -325,7 +325,7 @@ public class DdcSiResourceController {
     @PermissionResource(key = "tianshu.api.siResource.delete", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.siResource.delete")
     @RequiresPermissions(codes = DdcPermissionCodes.SI_RESOURCE_ARCHIVE)
-    @TianquanDataScope(menu = "tianshu.page.siCatalog", fallbackMenus = {"tianshu.page.siMatrix"}, mode = TianquanDataScope.Mode.WRITE)
+    @TianquanDataScope(menu = "tianshu.page.siAgents", fallbackMenus = {"tianshu.page.siMcps", "tianshu.page.siCatalog", "tianshu.page.siMatrix"}, mode = TianquanDataScope.Mode.WRITE)
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> archive(
             @PathVariable("id") @Positive Long id,
@@ -395,7 +395,7 @@ public class DdcSiResourceController {
     @PermissionResource(key = "tianshu.api.siResource.upsertBinding", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.siResource.upsertBinding")
     @RequiresPermissions(codes = DdcPermissionCodes.SI_BINDING_WRITE)
-    @TianquanDataScope(menu = "tianshu.page.siCatalog", fallbackMenus = {"tianshu.page.siMatrix"}, mode = TianquanDataScope.Mode.WRITE)
+    @TianquanDataScope(menu = "tianshu.page.siAgents", fallbackMenus = {"tianshu.page.siMcps", "tianshu.page.siCatalog", "tianshu.page.siMatrix"}, mode = TianquanDataScope.Mode.WRITE)
     @PutMapping("/{id}/service-binding")
     public ResponseEntity<ResultRecord<DdcSiBindingResult>> upsertServiceBinding(
             @PathVariable("id") @Positive Long id,
@@ -423,7 +423,7 @@ public class DdcSiResourceController {
     @PermissionResource(key = "tianshu.api.siResource.unbindBinding", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.siResource.unbindBinding")
     @RequiresPermissions(codes = DdcPermissionCodes.SI_BINDING_WRITE)
-    @TianquanDataScope(menu = "tianshu.page.siCatalog", fallbackMenus = {"tianshu.page.siMatrix"}, mode = TianquanDataScope.Mode.WRITE)
+    @TianquanDataScope(menu = "tianshu.page.siAgents", fallbackMenus = {"tianshu.page.siMcps", "tianshu.page.siCatalog", "tianshu.page.siMatrix"}, mode = TianquanDataScope.Mode.WRITE)
     @DeleteMapping("/{id}/service-binding")
     public ResponseEntity<Void> unbindServiceBinding(
             @PathVariable("id") @Positive Long id,
@@ -447,7 +447,7 @@ public class DdcSiResourceController {
     @PermissionResource(key = "tianshu.api.siResource.reindex", type = ResourceType.API,
             labelPage = "tianshu.permissions", labelKey = "api.siResource.reindex")
     @RequiresPermissions(codes = DdcPermissionCodes.SI_INDEX_MANAGE)
-    @TianquanDataScope(menu = "tianshu.page.siCatalog", fallbackMenus = {"tianshu.page.siMatrix"}, mode = TianquanDataScope.Mode.WRITE)
+    @TianquanDataScope(menu = "tianshu.page.siAgents", fallbackMenus = {"tianshu.page.siMcps", "tianshu.page.siCatalog", "tianshu.page.siMatrix"}, mode = TianquanDataScope.Mode.WRITE)
     @PostMapping("/{id}/reindex")
     public ResponseEntity<Void> triggerReindex(
             @PathVariable("id") @Positive Long id,

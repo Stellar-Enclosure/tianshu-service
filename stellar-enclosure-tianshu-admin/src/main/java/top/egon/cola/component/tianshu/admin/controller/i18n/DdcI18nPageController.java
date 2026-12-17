@@ -47,7 +47,7 @@ import java.util.Arrays;
 @RestController
 @RequestMapping(path = "/api/v1/tianshu/i18n", produces = MediaType.APPLICATION_JSON_VALUE)
 @io.swagger.v3.oas.annotations.security.SecurityRequirement(name = "tianshuBearerAuth")
-@Tag(name = "Tianshu Page Languages", description = "企业元数据中心页面多语种管理与语言包")
+@Tag(name = "Tianshu Page Languages", description = "国际化文案页面多语种管理与语言包")
 @EgonApiCatalog(businessDomainCode = "xingyuan", businessDomainName = "平台治理域",
         entityDomainCode = "tianshu-admin", entityDomainName = "Dynamic Config Center 管理实体域", interfaceGroupCode = "tianshu")
 @RequiredArgsConstructor
@@ -62,8 +62,10 @@ public class DdcI18nPageController {
     @Operation(operationId = "pageI18nPages", summary = "浏览页面多语种资源")
     @EgonGatewayPolicy(exposure = EgonGatewayPolicy.Exposure.EXTERNAL)
     public ResponseEntity<PageResultRecord<DdcI18nPageSummary>> page(
-            @RequestParam String bizCode, @RequestParam String namespaceCode,
-            @RequestParam String env, @RequestParam String appCode,
+            @RequestParam(required = false) String bizCode,
+            @RequestParam(required = false) String namespaceCode,
+            @RequestParam(required = false) String env,
+            @RequestParam(required = false) String appCode,
             @RequestParam(defaultValue = "1") @Min(1) int pageNo,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int pageSize) {
         return noStore(DdcAdminPageSupport.result(service.page(new DdcI18nScope(bizCode, namespaceCode, env, appCode),

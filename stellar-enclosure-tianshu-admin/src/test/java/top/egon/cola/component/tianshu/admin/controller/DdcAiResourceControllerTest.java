@@ -101,6 +101,20 @@ class DdcAiResourceControllerTest {
     }
 
     @Test
+    void pageAiResourcesSupportsOptionalCombinationalQueryWithoutScopeFilters() throws Exception {
+        when(service.page(any(DdcAiPageQuery.class))).thenReturn(page(resourceSummary(), 1, 20));
+
+        mockMvc.perform(get("/api/v1/tianshu/ai/resources")
+                        .header("X-Egon-Tianshu-Tenant", "tenant-a")
+                        .param("kind", "PROMPT")
+                        .param("pageNo", "1")
+                        .param("pageSize", "20"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.records[0].id").value("810001"));
+    }
+
+    @Test
     void createGetAndReplaceDraftKeepStringIdsAndOriginalText() throws Exception {
         DdcAiResourceResult result = resourceResult();
         DdcAiResourceResult updatedResult = DdcAiResourceResult.builder().resource(resourceSummary())

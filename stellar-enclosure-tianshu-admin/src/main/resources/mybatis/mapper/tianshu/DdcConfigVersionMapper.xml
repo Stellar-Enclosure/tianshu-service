@@ -88,7 +88,7 @@
     </select>
 
     <select id="countPageByConfigPublicId" resultType="long">
-        SELECT count(*) <include refid="VersionJoin"/> AND c.public_id = #{configPublicId}
+        SELECT count(*) AS total <include refid="VersionJoin"/> AND c.public_id = #{configPublicId}
     </select>
 
     <sql id="PublishedRuntimeWhere">
@@ -108,7 +108,7 @@
     </select>
 
     <select id="countPublishedRuntimePage" resultType="long">
-        SELECT count(*) FROM ddc_config_version v
+        SELECT count(*) AS total FROM ddc_config_version v
         JOIN ddc_config_item c ON c.tenant_id = v.tenant_id AND c.id = v.config_id
         WHERE <include refid="PublishedRuntimeWhere"/>
     </select>

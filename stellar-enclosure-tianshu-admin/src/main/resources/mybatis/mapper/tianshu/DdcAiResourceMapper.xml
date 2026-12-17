@@ -166,7 +166,7 @@
     </select>
 
     <select id="countPage" resultType="long">
-        SELECT count(*)
+        SELECT count(*) AS total
         FROM ddc_ai_resource r
         <include refid="ActiveResourceFilter"/>
     </select>

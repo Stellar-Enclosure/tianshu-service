@@ -97,6 +97,18 @@ public class TianshuTianquanSessionBridgeFilter extends OncePerRequestFilter {
             "SCOPE_TIANSHU_WRITE",
             "SCOPE_TIANSHU_PUBLISH",
             "SCOPE_TIANSHU_CACHE",
+            "SCOPE_TIANSHU_AI_READ",
+            "SCOPE_TIANSHU_AI_WRITE",
+            "SCOPE_TIANSHU_AI_PUBLISH",
+            "SCOPE_TIANSHU_OPERATION_LOG_READ",
+            "SCOPE_TIANSHU_OPERATION_LOG_DETAIL",
+            "SCOPE_TIANSHU_SI_READ",
+            "SCOPE_TIANSHU_SI_WRITE",
+            "SCOPE_TIANSHU_SI_PUBLISH",
+            "SCOPE_TIANSHU_SI_PROMOTE",
+            "SCOPE_TIANSHU_SI_ARCHIVE",
+            "SCOPE_TIANSHU_SI_BINDING_WRITE",
+            "SCOPE_TIANSHU_SI_INDEX_MANAGE",
             "SCOPE_TIANSHU_ALL"
     );
 

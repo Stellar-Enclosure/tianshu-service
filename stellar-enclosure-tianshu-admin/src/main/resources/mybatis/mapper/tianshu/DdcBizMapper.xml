@@ -92,13 +92,13 @@
     </select>
 
     <select id="countList" resultType="long">
-        SELECT count(*)
+        SELECT count(*) AS total
           FROM ddc_biz
          WHERE <include refid="DdcBizListFilters"/>
     </select>
 
     <select id="countByBizCode" resultType="long">
-        SELECT count(*)
+        SELECT count(*) AS total
           FROM ddc_biz
          WHERE tenant_id = #{tenantId}
            AND biz_code = #{bizCode}

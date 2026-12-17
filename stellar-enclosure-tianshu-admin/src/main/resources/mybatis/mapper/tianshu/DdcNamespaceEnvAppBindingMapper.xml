@@ -35,15 +35,15 @@
         ORDER BY n.biz_code, n.namespace_code, b.env_code, a.app_code, b.id</select>
     <select id="selectActiveByPublicId" resultMap="BindingPOResultMap">SELECT <include refid="Columns"/>
         <include refid="JoinActive"/> AND b.public_id = #{publicId}</select>
-    <select id="countByTuple" resultType="long">SELECT count(*) FROM ddc_namespace_env_app
+    <select id="countByTuple" resultType="long">SELECT count(*) AS total FROM ddc_namespace_env_app
         WHERE tenant_id = #{tenantId} AND namespace_id = #{namespaceId} AND env_code = #{envCode}
           AND app_id = #{appId} AND deleted_at IS NULL
         <if test="excludeId != null">AND id &lt;&gt; #{excludeId}</if></select>
-    <select id="countByNamespaceId" resultType="long">SELECT count(*) FROM ddc_namespace_env_app
+    <select id="countByNamespaceId" resultType="long">SELECT count(*) AS total FROM ddc_namespace_env_app
         WHERE tenant_id = #{tenantId} AND namespace_id = #{namespaceId} AND deleted_at IS NULL</select>
-    <select id="countByAppId" resultType="long">SELECT count(*) FROM ddc_namespace_env_app
+    <select id="countByAppId" resultType="long">SELECT count(*) AS total FROM ddc_namespace_env_app
         WHERE tenant_id = #{tenantId} AND app_id = #{appId} AND deleted_at IS NULL</select>
-    <select id="countByEnvCode" resultType="long">SELECT count(*) FROM ddc_namespace_env_app
+    <select id="countByEnvCode" resultType="long">SELECT count(*) AS total FROM ddc_namespace_env_app
         WHERE tenant_id = #{tenantId} AND env_code = #{envCode} AND deleted_at IS NULL</select>
     <select id="selectByNamespaceAndEnv" resultMap="BindingPOResultMap">
         SELECT <include refid="Columns"/><include refid="JoinActive"/>
@@ -68,7 +68,7 @@
     <select id="selectJoinedPage" resultMap="BindingPOResultMap">SELECT <include refid="Columns"/>
         <include refid="JoinActive"/><include refid="JoinedFilters"/>
         ORDER BY n.biz_code, n.namespace_code, b.env_code, a.app_code, b.id LIMIT #{limit} OFFSET #{offset}</select>
-    <select id="countJoinedPage" resultType="long">SELECT count(*) <include refid="JoinActive"/>
+    <select id="countJoinedPage" resultType="long">SELECT count(*) AS total <include refid="JoinActive"/>
         <include refid="JoinedFilters"/></select>
     <select id="selectVisibleNamespaceCodes" resultType="string">
         SELECT DISTINCT n.namespace_code FROM ddc_namespace_env_app b

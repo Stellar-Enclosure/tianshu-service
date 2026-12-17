@@ -27,9 +27,9 @@
         WHERE tenant_id = #{tenantId} AND biz_code = #{bizCode} AND app_code = #{appCode} AND deleted_at IS NULL</select>
     <select id="selectFirstByAppCode" resultMap="DdcAppPOResultMap">SELECT <include refid="Columns"/> FROM ddc_app
         WHERE tenant_id = #{tenantId} AND app_code = #{appCode} AND deleted_at IS NULL ORDER BY biz_code, id LIMIT 1</select>
-    <select id="countByAppCode" resultType="long">SELECT count(*) FROM ddc_app WHERE tenant_id = #{tenantId}
+    <select id="countByAppCode" resultType="long">SELECT count(*) AS total FROM ddc_app WHERE tenant_id = #{tenantId}
         AND app_code = #{appCode} AND deleted_at IS NULL <if test="excludeId != null">AND id &lt;&gt; #{excludeId}</if></select>
-    <select id="countByBizCode" resultType="long">SELECT count(*) FROM ddc_app WHERE tenant_id = #{tenantId}
+    <select id="countByBizCode" resultType="long">SELECT count(*) AS total FROM ddc_app WHERE tenant_id = #{tenantId}
         AND biz_code = #{bizCode} AND deleted_at IS NULL</select>
     <select id="selectByBizCode" resultMap="DdcAppPOResultMap">SELECT <include refid="Columns"/> FROM ddc_app
         WHERE tenant_id = #{tenantId} AND biz_code = #{bizCode} AND deleted_at IS NULL ORDER BY app_code, id</select>
@@ -62,7 +62,7 @@
     </sql>
     <select id="selectPage" resultMap="DdcAppPOResultMap">SELECT <include refid="Columns"/> FROM ddc_app a
         WHERE <include refid="PageWhere"/> ORDER BY a.biz_code, a.app_code, a.id LIMIT #{limit} OFFSET #{offset}</select>
-    <select id="countPage" resultType="long">SELECT count(*) FROM ddc_app a WHERE <include refid="PageWhere"/></select>
+    <select id="countPage" resultType="long">SELECT count(*) AS total FROM ddc_app a WHERE <include refid="PageWhere"/></select>
     <update id="deleteVersionedById">UPDATE ddc_app SET deleted_at = CURRENT_TIMESTAMP AT TIME ZONE 'UTC',
         version = version + 1, update_user_id = #{et.updateUserId}, update_time = #{et.updateTime}
         WHERE tenant_id = #{et.tenantId} AND id = #{et.id} AND version = #{et.version} AND deleted_at IS NULL</update>

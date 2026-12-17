@@ -61,6 +61,6 @@
     </select>
 
     <select id="countPage" resultType="long">
-        SELECT count(*) <include refid="ActiveVersionOwner"/> AND v.resource_id = #{resourceId}
+        SELECT count(*) AS total <include refid="ActiveVersionOwner"/> AND v.resource_id = #{resourceId}
     </select>
 </mapper>

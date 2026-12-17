@@ -75,7 +75,7 @@
     </select>
 
     <select id="countPage" resultType="long">
-        SELECT count(*) <include refid="ActivePublicationOwner"/>
+        SELECT count(*) AS total <include refid="ActivePublicationOwner"/>
           AND p.resource_id = #{resourceId}
         <if test="requestId != null and requestId != ''">AND p.request_id = #{requestId}</if>
     </select>

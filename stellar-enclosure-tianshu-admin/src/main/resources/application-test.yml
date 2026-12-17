@@ -90,6 +90,8 @@ egon:
               max-output-excerpt-bytes: 32768
           security:
             local-dev: true
+          catalog-bootstrap:
+            enabled: false
           redis:
             enabled: false
       transactional-outbox:

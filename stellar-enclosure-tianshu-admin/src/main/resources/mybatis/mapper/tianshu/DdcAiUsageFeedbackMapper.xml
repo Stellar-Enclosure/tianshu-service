@@ -114,7 +114,7 @@
     </select>
 
     <select id="countPage" resultType="long">
-        SELECT count(*)
+        SELECT count(*) AS total
         FROM ddc_ai_usage_feedback f
         LEFT JOIN ddc_ai_version v ON v.tenant_id = f.tenant_id AND v.resource_id = f.resource_id
             AND v.id = f.version_id AND v.deleted_at IS NULL
