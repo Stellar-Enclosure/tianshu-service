@@ -8,9 +8,9 @@ import org.apache.shardingsphere.infra.metadata.database.schema.builder.GenericS
 import org.apache.shardingsphere.infra.metadata.database.schema.builder.GenericSchemaBuilderMaterial;
 import org.apache.shardingsphere.infra.metadata.database.schema.model.ShardingSphereSchema;
 import org.apache.shardingsphere.mode.manager.ContextManager;
-import org.springframework.beans.BeansException;
+import org.springframework.beans.factory.BeanFactory;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.config.BeanPostProcessor;
+import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.stereotype.Component;
 import top.egon.cola.component.common.mybatis.sharding.EgonColaShardingProperties;
 
@@ -22,29 +22,35 @@ import java.util.Map;
 
 /**
  * Ensures non-default schema tables (such as {@code egon_outbox.egon_cola_outbox_message}) are loaded
- * into ShardingSphere metadata in multi-primary deployments where {@code defaultSchemaName} ("public")
- * filters out non-default schema {@code actualDataNodes} during initial bootstrap.
+ * into ShardingSphere metadata after singletons initialize and before SmartLifecycle workers (OutboxPoller)
+ * start, avoiding BeanPostProcessor early-instantiation ordering issues in Admin applications.
  */
 @Slf4j
 @Component("ddcShardingSchemaMetadataLoader")
 @RequiredArgsConstructor
-public class DdcShardingSchemaMetadataLoader implements BeanPostProcessor {
+public class DdcShardingSchemaMetadataLoader implements SmartInitializingSingleton {
 
+    private final BeanFactory beanFactory;
     private final ObjectProvider<EgonColaShardingProperties> shardingPropertiesProvider;
 
     @Override
-    public Object postProcessAfterInitialization(Object bean, String beanName) throws BeansException {
-        if ("dataSource".equals(beanName) && bean instanceof DataSource dataSource) {
-            EgonColaShardingProperties shardingProperties = shardingPropertiesProvider.getIfAvailable();
-            if (shardingProperties != null) {
-                try {
-                    ensureNonDefaultSchemaTablesLoaded(dataSource, shardingProperties);
-                } catch (Exception failure) {
-                    throw new IllegalStateException("TIANSHU_SHARDING_SCHEMA_METADATA_LOAD_FAILED", failure);
-                }
-            }
+    public void afterSingletonsInstantiated() {
+        if (!beanFactory.containsBean("dataSource")) {
+            return;
         }
-        return bean;
+        Object candidate = beanFactory.getBean("dataSource");
+        if (!(candidate instanceof DataSource dataSource)) {
+            return;
+        }
+        EgonColaShardingProperties shardingProperties = shardingPropertiesProvider.getIfAvailable();
+        if (shardingProperties == null) {
+            return;
+        }
+        try {
+            ensureNonDefaultSchemaTablesLoaded(dataSource, shardingProperties);
+        } catch (Exception failure) {
+            throw new IllegalStateException("TIANSHU_SHARDING_SCHEMA_METADATA_LOAD_FAILED", failure);
+        }
     }
 
     public static void ensureNonDefaultSchemaTablesLoaded(

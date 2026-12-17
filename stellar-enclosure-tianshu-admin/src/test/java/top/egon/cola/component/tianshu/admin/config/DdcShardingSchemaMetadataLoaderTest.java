@@ -17,6 +17,7 @@ import org.apache.shardingsphere.mode.manager.ContextManager;
 import org.apache.shardingsphere.mode.metadata.MetaDataContexts;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
+import org.springframework.beans.factory.BeanFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import top.egon.cola.component.common.mybatis.sharding.EgonColaShardingProperties;
 import top.egon.cola.component.common.mybatis.sharding.EgonColaShardingProperties.TableProperties;
@@ -42,7 +43,7 @@ import static org.mockito.Mockito.when;
 class DdcShardingSchemaMetadataLoaderTest {
 
     @Test
-    void loadsMissingNonDefaultSchemaOutboxTablesAndSkipsPublicOrAlreadyLoadedTables() throws Exception {
+    void loadsMissingNonDefaultSchemaOutboxTablesAfterSingletonsInstantiate() throws Exception {
         DatabaseType postgresType = TypedSPILoader.getService(DatabaseType.class, "PostgreSQL");
         ShardingSphereSchema publicSchema = new ShardingSphereSchema("public", postgresType);
         ShardingSphereSchema existingOutboxSchema = new ShardingSphereSchema("egon_outbox", postgresType);
@@ -93,10 +94,16 @@ class DdcShardingSchemaMetadataLoaderTest {
         ShardingSphereSchema builtSchema = new ShardingSphereSchema("egon_outbox", postgresType);
         builtSchema.putTable(builtOutboxTable);
 
+        BeanFactory emptyFactory = mock(BeanFactory.class);
+        when(emptyFactory.containsBean("dataSource")).thenReturn(false);
+
+        BeanFactory beanFactory = mock(BeanFactory.class);
+        when(beanFactory.containsBean("dataSource")).thenReturn(true);
+        when(beanFactory.getBean("dataSource")).thenReturn(wrappedDataSource);
+
         @SuppressWarnings("unchecked")
         ObjectProvider<EgonColaShardingProperties> provider = mock(ObjectProvider.class);
         when(provider.getIfAvailable()).thenReturn(properties);
-        DdcShardingSchemaMetadataLoader loader = new DdcShardingSchemaMetadataLoader(provider);
 
         try (MockedStatic<GenericSchemaBuilder> mockedBuilder = mockStatic(GenericSchemaBuilder.class)) {
             mockedBuilder.when(() -> GenericSchemaBuilder.build(
@@ -109,11 +116,10 @@ class DdcShardingSchemaMetadataLoaderTest {
                         return Map.of("egon_outbox", builtSchema);
                     });
 
-            assertThat(loader.postProcessAfterInitialization("ignored", "otherBean")).isEqualTo("ignored");
+            new DdcShardingSchemaMetadataLoader(emptyFactory, provider).afterSingletonsInstantiated();
             verify(provider, never()).getIfAvailable();
 
-            Object result = loader.postProcessAfterInitialization(wrappedDataSource, "dataSource");
-            assertThat(result).isSameAs(wrappedDataSource);
+            new DdcShardingSchemaMetadataLoader(beanFactory, provider).afterSingletonsInstantiated();
             assertThat(database.getSchema("egon_outbox").containsTable("egon_cola_outbox_message")).isTrue();
             assertThat(database.getSchema("egon_outbox").containsTable("egon_cola_outbox_queue_member")).isTrue();
 
