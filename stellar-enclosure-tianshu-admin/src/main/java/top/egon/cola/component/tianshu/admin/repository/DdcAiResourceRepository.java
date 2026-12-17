@@ -63,13 +63,9 @@ public interface DdcAiResourceRepository {
 
     @Validated(EgonColaModelValidationGroups.Query.class)
     DdcPageResult<DdcAiResourceBO> search(
-            @NotNull(groups = EgonColaModelValidationGroups.Query.class)
             @Size(max = 128, groups = EgonColaModelValidationGroups.Query.class) String bizCode,
-            @NotNull(groups = EgonColaModelValidationGroups.Query.class)
             @Positive(groups = EgonColaModelValidationGroups.Query.class) Long namespaceId,
-            @NotNull(groups = EgonColaModelValidationGroups.Query.class)
             @Size(max = 32, groups = EgonColaModelValidationGroups.Query.class) String envCode,
-            @NotNull(groups = EgonColaModelValidationGroups.Query.class)
             @Size(max = 128, groups = EgonColaModelValidationGroups.Query.class) String appCode,
             @NotNull(groups = EgonColaModelValidationGroups.Query.class) DdcAiKindEnum kind,
             @Size(max = 128, groups = EgonColaModelValidationGroups.Query.class) String resourceKeyPrefix,
