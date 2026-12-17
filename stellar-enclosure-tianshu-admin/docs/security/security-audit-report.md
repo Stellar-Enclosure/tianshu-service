@@ -95,26 +95,26 @@
 
 ---
 
-### Tianshu-SEC-002: 硬编码默认密码 `HomeLab666`
+### Tianshu-SEC-002: 硬编码默认密码 `<REDACTED_DEV_PASSWORD>`
 
 - **严重等级：** Medium
 - **CWE：** CWE-259（Use of Hard-coded Password）
 - **受影响模块：** stellar-enclosure-tianshu-admin
 - **受影响文件：**
-  - `src/main/resources/application-local.yml:5` — `password: ${SPRING_DATASOURCE_PASSWORD:HomeLab666}`
-  - `src/main/resources/application-local.yml:24` — `password: ${TIANSHU_REDIS_PASSWORD:HomeLab666}`
+  - `src/main/resources/application-local.yml:5` — `password: ${SPRING_DATASOURCE_PASSWORD:<REDACTED_DEV_PASSWORD>}`
+  - `src/main/resources/application-local.yml:24` — `password: ${TIANSHU_REDIS_PASSWORD:<REDACTED_DEV_PASSWORD>}`
 - **对应 HTTP 接口：** N/A（配置漏洞）
 - **攻击前置条件：**
   1. 攻击者需能读取编译后的 JAR 包或源代码
   2. 应用使用 `local` profile 部署（这是默认 profile）
-- **漏洞原理：** `application-local.yml` 中为 PostgreSQL 数据库和 Redis 连接配置了硬编码的默认密码 `HomeLab666`。由于 `application.yml` 中设置了 `spring.profiles.default: local`，在未显式指定 profile 时默认激活 `local` profile。如果部署时未通过环境变量覆盖密码，数据库和 Redis 将使用弱口令。
+- **漏洞原理：** `application-local.yml` 中为 PostgreSQL 数据库和 Redis 连接配置了硬编码的默认密码 `<REDACTED_DEV_PASSWORD>`。由于 `application.yml` 中设置了 `spring.profiles.default: local`，在未显式指定 profile 时默认激活 `local` profile。如果部署时未通过环境变量覆盖密码，数据库和 Redis 将使用弱口令。
 - **安全影响：**
   - 数据库使用弱口令，可能被暴力破解或已泄露
   - Redis 使用弱口令，可能导致缓存数据泄露或配置篡改
 - **修复方案：** 移除硬编码默认值，要求显式通过环境变量配置密码。如果密码未配置，应用启动时会因数据库/Redis 连接失败而快速失败（fail-fast），这比使用弱口令更安全。
 - **实际修改内容：**
-  - `application-local.yml:5`：将 `password: ${SPRING_DATASOURCE_PASSWORD:HomeLab666}` 改为 `password: ${SPRING_DATASOURCE_PASSWORD}`
-  - `application-local.yml:24`：将 `password: ${TIANSHU_REDIS_PASSWORD:HomeLab666}` 改为 `password: ${TIANSHU_REDIS_PASSWORD}`
+  - `application-local.yml:5`：将 `password: ${SPRING_DATASOURCE_PASSWORD:<REDACTED_DEV_PASSWORD>}` 改为 `password: ${SPRING_DATASOURCE_PASSWORD}`
+  - `application-local.yml:24`：将 `password: ${TIANSHU_REDIS_PASSWORD:<REDACTED_DEV_PASSWORD>}` 改为 `password: ${TIANSHU_REDIS_PASSWORD}`
 - **修复状态：** ✅ 已修复
 - **修复后验证：** 代码审查确认已移除两处硬编码默认密码。
 
@@ -321,7 +321,7 @@
 
 | 风险 | 文件 | 严重等级 | 状态 |
 |------|------|---------|------|
-| 硬编码默认密码 `HomeLab666` | `application-local.yml` | Medium | ✅ 已修复 |
+| 硬编码默认密码 `<REDACTED_DEV_PASSWORD>` | `application-local.yml` | Medium | ✅ 已修复 |
 | Actuator metrics 端点暴露 | `application.yml:4-10` | Low | ⚠️ 建议 |
 | 默认 DEVELOPMENT_PLAINTEXT 传输模式 | `application.yml:83` | Low | ⚠️ 建议 |
 | RPC TLS 默认关闭 | `application.yml:140-141` | Low | ⚠️ 建议 |
@@ -475,8 +475,8 @@ Spring Security 自动添加以下安全响应头（默认配置）：
 | `DdcBizService.java:61-64` | `save()` 方法：同上 | Mass Assignment 修复 |
 | `DdcEnvService.java:88-91` | `save()` 方法：同上 | Mass Assignment 修复 |
 | `DdcNamespaceService.java:87-90` | `save()` 方法：同上 | Mass Assignment 修复 |
-| `application-local.yml:5` | 移除 PostgreSQL 默认密码 `HomeLab666` | 硬编码密码修复 |
-| `application-local.yml:24` | 移除 Redis 默认密码 `HomeLab666` | 硬编码密码修复 |
+| `application-local.yml:5` | 移除 PostgreSQL 默认密码 `<REDACTED_DEV_PASSWORD>` | 硬编码密码修复 |
+| `application-local.yml:24` | 移除 Redis 默认密码 `<REDACTED_DEV_PASSWORD>` | 硬编码密码修复 |
 
 ---
 
